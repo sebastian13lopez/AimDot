@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <mask id="ringmask">
+  <rect width="1024" height="1024" fill="white"/>
+  <g fill="black">
+   <rect x="466" y="174" width="92" height="96" rx="24"/>
+   <rect x="466" y="754" width="92" height="96" rx="24"/>
+   <rect x="174" y="466" width="96" height="92" rx="24"/>
+   <rect x="754" y="466" width="96" height="92" rx="24"/>
+  </g>
+ </mask>
+</defs>
+<g mask="url(#ringmask)">
+ <circle cx="512" cy="512" r="290" fill="none" stroke="#00E5FF" stroke-width="68"/>
+</g>
+<g fill="none" stroke="#00E5FF" stroke-width="68" stroke-linecap="round">
+ <path d="M512 95 V155"/>
+ <path d="M512 869 V929"/>
+ <path d="M95 512 H155"/>
+ <path d="M869 512 H929"/>
+</g>
+<circle cx="512" cy="512" r="82" fill="#00E5FF"/>
+</svg>

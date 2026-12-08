@@ -31,6 +31,7 @@ class AppController(QObject):
     profiles_changed = Signal()  # Cambió la lista, un nombre o el perfil activo
     profile_switched = Signal(object)  # Otra mirilla en pantalla: CrosshairSettings
     hotkeys_status = Signal(object)  # dict[acción, HotkeyStatus]
+    active_crosshair_changed = Signal(object)  # Cualquier cambio de la mirilla visible
     overlay_visibility_changed = Signal(bool)
 
     def __init__(self, store: ConfigStore, config: AppConfig, parent: QObject | None = None) -> None:
@@ -178,6 +179,11 @@ class AppController(QObject):
         elif action == "previous_profile":
             self.step_profile(-1)
 
+    def set_start_minimized(self, enabled: bool) -> None:
+        if enabled != self.config.general.start_minimized:
+            self.config = replace(self.config, general=replace(self.config.general, start_minimized=enabled))
+            self._save_timer.start()
+
     # ----- Guardado -----
 
     def save_now(self) -> None:
@@ -216,6 +222,7 @@ class AppController(QObject):
         after = self.config.crosshair
         if after != before:
             self.overlay.set_settings(after, self.images.load(after.image_name))
+            self.active_crosshair_changed.emit(after)
         self._save_timer.start()
         if notify_list:
             self.profiles_changed.emit()

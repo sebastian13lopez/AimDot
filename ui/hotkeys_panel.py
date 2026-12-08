@@ -18,9 +18,6 @@ from core.controller import AppController
 from core.hotkeys import ACTIONS, HotkeyError, HotkeySettings, HotkeyStatus, parse_hotkey
 
 _PS = QKeySequence.SequenceFormat.PortableText
-_OK_STYLE = "color: #2E9E5B;"
-_OFF_STYLE = "color: #888888;"
-_ERROR_STYLE = "color: #D64545;"
 
 
 class HotkeyEdit(QKeySequenceEdit):
@@ -73,11 +70,12 @@ class HotkeysPanel(QGroupBox):
 
         hint = QLabel("Funcionan aunque el juego tenga el foco. Haz clic en un campo y pulsa la combinación.")
         hint.setWordWrap(True)
-        hint.setStyleSheet(_OFF_STYLE)
+        hint.setObjectName("muted")
         reset = QPushButton("Restaurar atajos por defecto")
         reset.clicked.connect(self._reset)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 4, 0, 0)
         layout.addLayout(grid)
         layout.addWidget(hint)
         layout.addWidget(reset)
@@ -96,7 +94,7 @@ class HotkeysPanel(QGroupBox):
         for action, label in self.labels.items():
             if action in self._local_errors:
                 label.setText(self._local_errors[action])
-                label.setStyleSheet(_ERROR_STYLE)
+                self._style(label, "statusError")
                 continue
             item = status.get(action)
             if item is None:
@@ -104,11 +102,18 @@ class HotkeysPanel(QGroupBox):
                 continue
             label.setText(("✓ " if item.ok and item.message != "Desactivado" else "") + item.message)
             if not item.ok:
-                label.setStyleSheet(_ERROR_STYLE)
+                self._style(label, "statusError")
             elif item.message == "Desactivado":
-                label.setStyleSheet(_OFF_STYLE)
+                self._style(label, "statusOff")
             else:
-                label.setStyleSheet(_OK_STYLE)
+                self._style(label, "statusOk")
+
+    @staticmethod
+    def _style(label: QLabel, name: str) -> None:
+        if label.objectName() != name:
+            label.setObjectName(name)
+            label.style().unpolish(label)
+            label.style().polish(label)
 
     def _on_changed(self, sequence: QKeySequence) -> None:
         # El botón de borrar no emite editingFinished: se aplica al vaciarse.

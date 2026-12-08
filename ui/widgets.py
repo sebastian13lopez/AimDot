@@ -1,10 +1,12 @@
-"""Controles reutilizables: deslizador con número y selector de color."""
+"""Controles reutilizables: deslizador con número, selector de color e interruptor."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractSpinBox,
     QColorDialog,
     QHBoxLayout,
     QLineEdit,
@@ -29,7 +31,9 @@ class SliderField(QWidget):
         self._spin = QSpinBox()
         self._spin.setRange(low, high)
         self._spin.setSuffix(suffix)
-        self._spin.setMinimumWidth(80)
+        self._spin.setFixedWidth(72)
+        self._spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self._spin.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -59,7 +63,8 @@ class ColorField(QWidget):
         super().__init__(parent)
         self._color = "#FFFFFF"
         self._swatch = QPushButton()
-        self._swatch.setFixedWidth(48)
+        self._swatch.setFixedSize(40, 30)
+        self._swatch.setCursor(Qt.CursorShape.PointingHandCursor)
         self._swatch.setToolTip("Elegir color")
         self._hex = QLineEdit()
         self._hex.setMaxLength(7)
@@ -87,7 +92,7 @@ class ColorField(QWidget):
 
     def _refresh(self) -> None:
         self._swatch.setStyleSheet(
-            f"background-color: {self._color}; border: 1px solid #555; border-radius: 4px;"
+            f"background-color: {self._color}; border: 2px solid #2E3440; border-radius: 7px;"
         )
         if normalize_color(self._hex.text()) != self._color:
             self._hex.setText(self._color)
@@ -110,3 +115,29 @@ class ColorField(QWidget):
         else:
             self.setColor(original)
         dialog.deleteLater()
+
+
+class ToggleSwitch(QAbstractButton):
+    """Interruptor de encendido/apagado."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(self.sizeHint())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(42, 24)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        track = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        painter.setBrush(QColor("#00E5FF" if self.isChecked() else "#3A404C"))
+        painter.drawRoundedRect(track, track.height() / 2, track.height() / 2)
+        knob = track.height() - 6
+        x = track.right() - knob - 3 if self.isChecked() else track.left() + 3
+        painter.setBrush(QColor("#00232A" if self.isChecked() else "#C9CED8"))
+        painter.drawEllipse(QRectF(x, track.top() + 3, knob, knob))
+        painter.end()

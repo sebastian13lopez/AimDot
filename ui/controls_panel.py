@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
+    QGridLayout,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -52,7 +55,7 @@ _ARMS = {
 }
 
 
-class ControlsPanel(QWidget):
+class ControlsPanel(QTabWidget):
     """Edita los ajustes y avisa con señales de cada cambio."""
 
     crosshair_changed = Signal(object)  # CrosshairSettings
@@ -88,6 +91,7 @@ class ControlsPanel(QWidget):
         self.monitor_combo = QComboBox()
         self.offset_x = SliderField(*LIMITS["offset_x"], suffix=" px")
         self.offset_y = SliderField(*LIMITS["offset_y"], suffix=" px")
+        self.center_button = QPushButton("Centrar (desplazamiento 0, 0)")
 
         self._build_layout()
         self._connect()
@@ -95,49 +99,77 @@ class ControlsPanel(QWidget):
 
     # ----- Construcción -----
 
-    def _build_layout(self) -> None:
-        layout = QVBoxLayout(self)
+    def add_page(self, title: str) -> QVBoxLayout:
+        """Añade una pestaña desplazable y devuelve su layout."""
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(2, 0, 10, 10)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(content)
+        self.addTab(scroll, title)
+        return layout
 
-        def group(title: str) -> QFormLayout:
-            box = QGroupBox(title)
+    def _build_layout(self) -> None:
+        layout = self.crosshair_layout = self.add_page("Mirilla")
+
+        def group(title: str, target: QVBoxLayout) -> QFormLayout:
+            box = QGroupBox(title.upper())
             form = QFormLayout(box)
-            layout.addWidget(box)
+            form.setContentsMargins(0, 4, 0, 0)
+            form.setHorizontalSpacing(14)
+            form.setVerticalSpacing(10)
+            form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            target.addWidget(box)
             return form
 
-        form = group("Estilo")
+        form = group("Estilo", layout)
         form.addRow("Tipo", self.style_combo)
         form.addRow("Color", self.color_field)
         form.addRow("Opacidad", self.opacity_slider)
         form.addRow("Rotación", self.sliders["rotation"])
 
-        form = group("Dimensiones")
-        form.addRow("Largo de líneas", self.sliders["length"])
+        form = group("Dimensiones", layout)
+        form.addRow("Largo", self.sliders["length"])
         form.addRow("Grosor", self.sliders["thickness"])
-        form.addRow("Separación central", self.sliders["gap"])
-        form.addRow("Tamaño del punto", self.sliders["dot_size"])
-        form.addRow("Radio del círculo", self.sliders["circle_radius"])
+        form.addRow("Separación", self.sliders["gap"])
+        form.addRow("Punto", self.sliders["dot_size"])
+        form.addRow("Radio círculo", self.sliders["circle_radius"])
 
-        form = group("Brazos de la cruz")
-        arms = QHBoxLayout()
-        for check in self.arm_checks.values():
-            arms.addWidget(check)
+        form = group("Brazos de la cruz", layout)
+        arms = QGridLayout()
+        arms.setVerticalSpacing(10)
+        for index, check in enumerate(self.arm_checks.values()):
+            arms.addWidget(check, index // 2, index % 2)
         form.addRow(arms)
 
-        form = group("Contorno")
+        form = group("Contorno", layout)
         form.addRow(self.outline_check)
         form.addRow("Color", self.outline_color_field)
         form.addRow("Grosor", self.sliders["outline_thickness"])
 
-        form = group("Imagen propia")
+        form = group("Imagen propia", layout)
         form.addRow(self.image_button)
         form.addRow(self.image_label)
         form.addRow("Escala", self.sliders["image_scale"])
-
-        form = group("Posición")
-        form.addRow("Monitor", self.monitor_combo)
-        form.addRow("Desplazamiento X", self.offset_x)
-        form.addRow("Desplazamiento Y", self.offset_y)
         layout.addStretch(1)
+
+        position = self.add_page("Posición")
+        form = group("Monitor y desplazamiento", position)
+        form.addRow("Monitor", self.monitor_combo)
+        form.addRow("Desplaz. X", self.offset_x)
+        form.addRow("Desplaz. Y", self.offset_y)
+        form.addRow(self.center_button)
+        note = QLabel(
+            "La mirilla se centra sola en el monitor elegido. El desplazamiento "
+            "sirve para juegos cuyo punto de mira no está en el centro exacto, y "
+            "se aplica a todos los perfiles."
+        )
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        position.addWidget(note)
+        position.addStretch(1)
 
     def _connect(self) -> None:
         self.style_combo.currentIndexChanged.connect(self._on_crosshair_edit)
@@ -152,6 +184,7 @@ class ControlsPanel(QWidget):
         self.monitor_combo.currentIndexChanged.connect(self._on_placement_edit)
         self.offset_x.value_changed.connect(self._on_placement_edit)
         self.offset_y.value_changed.connect(self._on_placement_edit)
+        self.center_button.clicked.connect(self._center)
 
     # ----- Valores -----
 
@@ -212,6 +245,13 @@ class ControlsPanel(QWidget):
         self.monitor_combo.blockSignals(False)
 
     # ----- Reacciones -----
+
+    def _center(self) -> None:
+        self._loading = True
+        self.offset_x.setValue(0)
+        self.offset_y.setValue(0)
+        self._loading = False
+        self._on_placement_edit()
 
     def _on_crosshair_edit(self, *_args: object) -> None:
         if self._loading:

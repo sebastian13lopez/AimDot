@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMenu,
     QMessageBox,
     QPushButton,
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from core.controller import AppController, ProfileError
 from core.profiles import Profile
+from overlay.renderer import render_crosshair
 from core.sharing import (
     PREFIX,
     ShareError,
@@ -42,14 +45,16 @@ class ProfilePanel(QWidget):
         self._controller = controller
         self._refreshing = False
 
-        title = QLabel("Perfiles")
-        title.setStyleSheet("font-weight: 600;")
+        title = QLabel("PERFILES")
+        title.setObjectName("cardTitle")
         self.list = QListWidget()
+        self.list.setIconSize(QSize(28, 28))
 
         self.new_button = QPushButton("Nuevo")
         self.duplicate_button = QPushButton("Duplicar")
         self.rename_button = QPushButton("Renombrar")
         self.delete_button = QPushButton("Eliminar")
+        self.delete_button.setObjectName("danger")
 
         share_menu = QMenu(self)
         share_menu.addAction("Copiar código AIMDOT-…", self._copy_code)
@@ -86,6 +91,7 @@ class ProfilePanel(QWidget):
         self.rename_button.clicked.connect(self._rename)
         self.delete_button.clicked.connect(self._delete)
         controller.profiles_changed.connect(self.refresh)
+        controller.active_crosshair_changed.connect(self._update_active_icon)
         self.refresh()
 
     def refresh(self) -> None:
@@ -93,11 +99,35 @@ class ProfilePanel(QWidget):
         self._refreshing = True
         try:
             self.list.clear()
-            self.list.addItems([p.name for p in self._controller.profiles])
+            for profile in self._controller.profiles:
+                item = QListWidgetItem(self._thumbnail(profile), profile.name)
+                self.list.addItem(item)
             self.list.setCurrentRow(self._controller.active_index)
         finally:
             self._refreshing = False
         self.delete_button.setEnabled(len(self._controller.profiles) > 1)
+
+    def _thumbnail(self, profile: Profile) -> QIcon:
+        """Miniatura de la mirilla del perfil, centrada en un cuadro de 28 px."""
+        settings = profile.crosshair
+        image = render_crosshair(settings, self._controller.images.load(settings.image_name))
+        side = 28 * 2
+        canvas = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+        canvas.fill(Qt.GlobalColor.transparent)
+        if image.width() > side:
+            image = image.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        painter = QPainter(canvas)
+        painter.setOpacity(settings.opacity)
+        painter.drawImage((side - image.width()) // 2, (side - image.height()) // 2, image)
+        painter.end()
+        pixmap = QPixmap.fromImage(canvas)
+        pixmap.setDevicePixelRatio(2)
+        return QIcon(pixmap)
+
+    def _update_active_icon(self, _settings: object) -> None:
+        item = self.list.item(self._controller.active_index)
+        if item is not None:
+            item.setIcon(self._thumbnail(self._controller.config.active_profile))
 
     # ----- Acciones -----
 

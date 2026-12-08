@@ -1,1 +1,3 @@
-"""Lógica central de AimDot (modelos y, más adelante, configuración y perfiles)."""
+"""Lógica central de AimDot: modelos, configuración, perfiles y atajos."""
+
+__version__ = "1.0.0"

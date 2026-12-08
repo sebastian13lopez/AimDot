@@ -26,11 +26,28 @@ def default_config_dir() -> Path:
 
 
 @dataclass(frozen=True)
+class GeneralSettings:
+    """Preferencias de la aplicación (no dependen del perfil)."""
+
+    start_minimized: bool = False
+
+    def to_dict(self) -> dict[str, bool]:
+        return {"start_minimized": self.start_minimized}
+
+    @classmethod
+    def from_dict(cls, data: object) -> GeneralSettings:
+        if isinstance(data, dict) and isinstance(data.get("start_minimized"), bool):
+            return cls(data["start_minimized"])
+        return cls()
+
+
+@dataclass(frozen=True)
 class AppConfig:
     profiles: tuple[Profile, ...] = field(default_factory=factory_profiles)
     active: int = 0
     placement: Placement = field(default_factory=Placement)
     hotkeys: HotkeySettings = field(default_factory=HotkeySettings)
+    general: GeneralSettings = field(default_factory=GeneralSettings)
 
     def __post_init__(self) -> None:
         if not self.profiles:
@@ -96,6 +113,7 @@ class ConfigStore:
 
         placement = Placement.from_dict(data.get("placement"))
         hotkeys = HotkeySettings.from_dict(data.get("hotkeys"))
+        general = GeneralSettings.from_dict(data.get("general"))
         warning = None
         if "profiles" in data:
             profiles = parse_profiles(data["profiles"])
@@ -110,7 +128,7 @@ class ConfigStore:
         active = data.get("active", 0)
         if isinstance(active, bool) or not isinstance(active, int) or not 0 <= active < len(profiles):
             active = 0
-        return LoadResult(AppConfig(profiles, active, placement, hotkeys), warning)
+        return LoadResult(AppConfig(profiles, active, placement, hotkeys, general), warning)
 
     def save(self, config: AppConfig) -> None:
         """Escribe en un temporal y lo renombra (operación atómica). Lanza OSError."""
@@ -121,6 +139,7 @@ class ConfigStore:
             "profiles": [p.to_dict() for p in config.profiles],
             "placement": config.placement.to_dict(),
             "hotkeys": config.hotkeys.to_dict(),
+            "general": config.general.to_dict(),
         }
         temporary = self.path.with_suffix(".tmp")
         temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")

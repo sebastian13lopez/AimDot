@@ -33,9 +33,20 @@ python -m venv "$env:USERPROFILE\.venvs\AimDot"
 & "$env:USERPROFILE\.venvs\AimDot\Scripts\python.exe" main.py
 ```
 
-Se abre la ventana de configuración y los cambios se ven al instante en la
-mirilla. Al cerrar la ventana, AimDot sigue en la bandeja del sistema: clic en el
-icono para volver a abrirla. Para salir: icono de la bandeja → *Salir de AimDot*.
+## Interfaz
+
+- **Cabecera:** logo, interruptor *Mirilla visible* y el atajo para ocultarla.
+- **Aviso:** recuerda usar el juego en «Pantalla completa en ventana».
+- **Panel izquierdo:** perfiles con miniatura de su mirilla.
+- **Centro:** vista previa en vivo sobre fondos de muestra (cielo, bosque, nieve,
+  noche, gris) y zoom 1×/2×/4×. A 1× la mirilla tiene su tamaño real.
+- **Panel derecho:** pestañas *Mirilla*, *Posición* y *Ajustes* (atajos, inicio
+  con Windows, iniciar minimizado y carpeta de configuración).
+
+Al cerrar la ventana, AimDot sigue en la **bandeja del sistema**. Su menú permite
+abrir la configuración, mostrar u ocultar la mirilla, elegir perfil o pasar al
+siguiente/anterior y salir. Solo puede haber una copia abierta: abrirla de nuevo
+muestra la ventana existente.
 
 ## Personalización
 
@@ -75,9 +86,10 @@ teclado ni lee lo que escribes.
 
 ## Configuración
 
-Se guarda sola (perfiles, perfil activo, posición y atajos) en `%APPDATA%\AimDot\config.json` y las imágenes en
+Se guarda sola (perfiles, perfil activo, posición, atajos y preferencias) en `%APPDATA%\AimDot\config.json` y las imágenes en
 `%APPDATA%\AimDot\images`. Si el archivo se daña, AimDot restaura los valores por
-defecto y conserva una copia en `config.corrupta.json`.
+defecto y conserva una copia en `config.corrupta.json`. Los errores se anotan en
+`%APPDATA%\AimDotimdot.log`.
 
 ## Pruebas
 
@@ -91,5 +103,5 @@ defecto y conserva una copia en `config.corrupta.json`.
 - [x] Etapa 2: personalización
 - [x] Etapa 3: perfiles
 - [x] Etapa 4: atajos globales (Ctrl+Alt+H, Ctrl+Alt+→, Ctrl+Alt+←)
-- [ ] Etapa 5: interfaz final
+- [x] Etapa 5: interfaz final
 - [ ] Etapa 6: empaquetado (`AimDot.exe`)
