@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QHideEvent, QKeySequence, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -70,6 +70,10 @@ class MainWindow(QWidget):
         self._fit_to_screen()
         self._controller = controller
         self._quitting = False
+        self._configuring_timer = QTimer(self)
+        self._configuring_timer.setSingleShot(True)
+        self._configuring_timer.setInterval(50)
+        self._configuring_timer.timeout.connect(self._update_configuring)
 
         # Paneles
         self.profiles = ProfilePanel(controller)
@@ -126,7 +130,7 @@ class MainWindow(QWidget):
         assert isinstance(app, QApplication)
         app.screenAdded.connect(lambda _s: self.panel.refresh_monitors())
         app.screenRemoved.connect(lambda _s: self.panel.refresh_monitors())
-        app.applicationStateChanged.connect(lambda _state: self._update_configuring())
+        app.applicationStateChanged.connect(lambda _state: self._configuring_timer.start())
 
     def _fit_to_screen(self) -> None:
         """Tamaño inicial que cabe en la pantalla, también con escalado del 125 % o 150 %."""
@@ -252,7 +256,9 @@ class MainWindow(QWidget):
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         super().changeEvent(event)
         if event.type() in (QEvent.Type.WindowStateChange, QEvent.Type.ActivationChange):
-            self._update_configuring()
+            # Al minimizar desde Windows, el aviso llega antes de que el estado
+            # quede actualizado: se comprueba un instante después.
+            self._configuring_timer.start()
 
     def allow_close(self) -> None:
         """Se llama al salir de AimDot o al cerrar la sesión de Windows.
