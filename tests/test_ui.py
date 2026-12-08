@@ -6,7 +6,7 @@ from pathlib import Path
 
 from core.config import ConfigStore
 from core.controller import AppController
-from core.models import CrosshairSettings, Placement
+from core.models import STYLES, CrosshairSettings, Placement
 from ui.main_window import MainWindow
 
 
@@ -49,10 +49,76 @@ def test_controles_segun_el_estilo(qapp, tmp_path: Path) -> None:
     window = MainWindow(AppController(store, store.load().config))
     panel = window.panel
 
-    panel.style_combo.setCurrentIndex(panel.style_combo.findData("dot"))
-    assert panel.sliders["dot_size"].isEnabled()
-    assert not panel.sliders["length"].isEnabled()
+    panel.style_picker.buttons["dot"].click()
+    assert panel.crosshair().style == "dot"
+    assert panel.field_shown("dot_size")
+    assert not panel.field_shown("length")
+    assert panel.sections["arms"].isHidden()
 
-    panel.style_combo.setCurrentIndex(panel.style_combo.findData("t"))
+    panel.style_picker.buttons["t"].click()
     assert not panel.arm_checks["arm_top"].isEnabled()
     assert panel.arm_checks["arm_left"].isEnabled()
+
+    panel.style_picker.buttons["cross_split"].click()
+    assert panel.field_shown("vertical_length")
+    panel.style_picker.buttons["circle_segmented"].click()
+    assert panel.field_shown("segments") and panel.field_shown("circle_radius")
+    assert not panel.field_shown("length")
+    panel.style_picker.buttons["image"].click()
+    assert not panel.sections["image"].isHidden()
+    assert panel.sections["outline"].isHidden()
+
+
+def test_selector_visual_tiene_todos_los_estilos(qapp, tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    window = MainWindow(AppController(store, store.load().config))
+    picker = window.panel.style_picker
+    assert list(picker.buttons) == list(STYLES)
+    for key, button in picker.buttons.items():
+        assert not button.icon().isNull(), key
+        assert button.toolTip() == STYLES[key]
+    # Con poco ancho se reparten en más filas.
+    assert picker.heightForWidth(160) > picker.heightForWidth(400)
+
+
+def test_restablecer_solo_afecta_a_su_seccion(qapp, tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    controller = AppController(store, store.load().config)
+    window = MainWindow(controller)
+    panel = window.panel
+    panel.sliders["length"].setValue(40)
+    panel.color_field.setColor("#123456")
+    panel.outline_check.setChecked(False)
+
+    panel.sections["size"].reset_requested.emit()
+    assert controller.config.crosshair.length == CrosshairSettings().length
+    assert controller.config.crosshair.color == "#123456"  # Otra sección: intacta
+    assert controller.config.crosshair.outline_enabled is False
+
+    panel.sections["outline"].reset_requested.emit()
+    assert controller.config.crosshair.outline_enabled is True
+
+
+def test_secciones_plegables(qapp, tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    window = MainWindow(AppController(store, store.load().config))
+    section = window.panel.sections["outline"]
+    section.header.click()
+    assert not section.is_expanded() and section.body.isHidden()
+    section.header.click()
+    assert section.is_expanded() and not section.body.isHidden()
+
+
+def test_todos_los_controles_tienen_ayuda(qapp, tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    window = MainWindow(AppController(store, store.load().config))
+    panel = window.panel
+    controls = [
+        *panel.sliders.values(), panel.opacity_slider, panel.color_field, panel.outline_color_field,
+        panel.outline_check, *panel.arm_checks.values(), panel.image_button, panel.monitor_combo,
+        panel.offset_x, panel.offset_y, panel.center_button, window.scene_combo, window.capture_button,
+        window.visible_switch, window.settings.hide_check, window.settings.autostart_check,
+        window.settings.minimized_check, *window.hotkeys.edits.values(),
+        *(section.reset_button for section in panel.sections.values()),
+    ]
+    assert all(control.toolTip() for control in controls)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from dataclasses import replace
 import zlib
 from dataclasses import fields
 from pathlib import Path
@@ -30,10 +31,31 @@ def controller(qapp, tmp_path: Path) -> AppController:
 
 def test_presets_validos_y_con_nombres_unicos() -> None:
     presets = factory_profiles()
-    assert 4 <= len(presets) <= 5
+    assert 14 <= len(presets) <= 16
     assert len({p.name for p in presets}) == len(presets)
     for preset in presets:
         assert CrosshairSettings.from_dict(preset.crosshair.to_dict()) == preset.crosshair
+    # Variados: casi todos los estilos dibujables y muchos colores distintos.
+    styles = {p.crosshair.style for p in presets}
+    assert len(styles) >= 12
+    assert len({p.crosshair.color for p in presets}) >= 12
+
+
+def test_configuracion_antigua_recibe_los_presets_nuevos(tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    old = [Profile("Mi mirilla").to_dict(), Profile("Punto rojo").to_dict()]
+    store.path.write_text(json.dumps({"version": 2, "profiles": old}), encoding="utf-8")
+    config = store.load().config
+    names = [p.name for p in config.profiles]
+    assert names[:2] == ["Mi mirilla", "Punto rojo"]  # Los suyos se conservan primero
+    assert names.count("Punto rojo") == 1  # No se duplica el que ya tenía
+    assert set(names) >= {p.name for p in factory_profiles()}
+
+    # Una vez guardada, borrar un preset no lo hace reaparecer.
+    store.save(config)
+    trimmed = replace(config, profiles=config.profiles[:3], active=0)
+    store.save(trimmed)
+    assert len(store.load().config.profiles) == 3
 
 
 def test_primera_vez_carga_los_presets(tmp_path: Path) -> None:
@@ -72,6 +94,7 @@ def test_perfiles_invalidos_y_activo_fuera_de_rango(tmp_path: Path) -> None:
                 "version": 2,
                 "active": 7,
                 "profiles": [{"name": "  "}, {"name": "A"}, {"name": "a"}, 5, {"name": "B\x00"}],
+                "general": {"presets_version": 2},
             }
         ),
         encoding="utf-8",

@@ -42,6 +42,8 @@ _SHORT_KEYS: dict[str, str] = {
     "arm_right": "ar",
     "rotation": "ro",
     "image_scale": "is",
+    "vertical_length": "vl",
+    "segments": "sg",
 }
 _LONG_KEYS = {short: long for long, short in _SHORT_KEYS.items()}
 _NOT_SHARED = {"image_name"}

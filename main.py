@@ -106,7 +106,7 @@ def main() -> int:
     app.aboutToQuit.connect(controller.flush)
     app.aboutToQuit.connect(controller.stop_hotkeys)
 
-    controller.overlay.show()
+    controller.refresh_visibility()
     if launched_minimized:
         tray_hint_shown = True  # Al iniciar sesión, sin avisos
     elif loaded.config.general.start_minimized:

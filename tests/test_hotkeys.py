@@ -127,7 +127,7 @@ def test_acciones_del_controlador(qapp, tmp_path: Path) -> None:
     controller.set_hotkeys(HotkeySettings(FREE_A, FREE_B, FREE_C))
     visibility: list[bool] = []
     controller.overlay_visibility_changed.connect(visibility.append)
-    controller.overlay.show()
+    controller.refresh_visibility()
     try:
         assert controller.start_hotkeys()["toggle"].ok
         _press(qapp, controller.hotkeys, 1)

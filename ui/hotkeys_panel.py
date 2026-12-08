@@ -6,10 +6,8 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QFocusEvent, QKeySequence
 from PySide6.QtWidgets import (
     QGridLayout,
-    QGroupBox,
     QKeySequenceEdit,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -45,9 +43,11 @@ class HotkeyEdit(QKeySequenceEdit):
         self.focus_changed.emit(False)
 
 
-class HotkeysPanel(QGroupBox):
+class HotkeysPanel(QWidget):
+    """Va dentro de la sección «Atajos globales» de Ajustes (su «Restablecer» llama a reset)."""
+
     def __init__(self, controller: AppController, parent: QWidget | None = None) -> None:
-        super().__init__("Atajos globales", parent)
+        super().__init__(parent)
         self._controller = controller
         self.edits: dict[str, HotkeyEdit] = {}
         self.labels: dict[str, QLabel] = {}
@@ -56,6 +56,7 @@ class HotkeysPanel(QGroupBox):
         grid = QGridLayout()
         for row, (action, title) in enumerate(ACTIONS.items()):
             edit = HotkeyEdit()
+            edit.setToolTip(f"{title}: haz clic y pulsa la combinación. La X lo desactiva.")
             status = QLabel()
             status.setWordWrap(True)
             grid.addWidget(QLabel(title), row * 2, 0)
@@ -71,14 +72,11 @@ class HotkeysPanel(QGroupBox):
         hint = QLabel("Funcionan aunque el juego tenga el foco. Haz clic en un campo y pulsa la combinación.")
         hint.setWordWrap(True)
         hint.setObjectName("muted")
-        reset = QPushButton("Restaurar atajos por defecto")
-        reset.clicked.connect(self._reset)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(grid)
         layout.addWidget(hint)
-        layout.addWidget(reset)
 
         self._load(controller.config.hotkeys)
         controller.hotkeys_status.connect(self.show_status)
@@ -137,7 +135,8 @@ class HotkeysPanel(QGroupBox):
         self._controller.set_hotkeys(HotkeySettings(**values))
         self.show_status(self._controller.hotkeys.status)
 
-    def _reset(self) -> None:
+    def reset(self) -> None:
+        """Vuelve a los atajos de fábrica."""
         self._local_errors.clear()
         self._load(HotkeySettings())
         self._controller.set_hotkeys(HotkeySettings())

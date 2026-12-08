@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import math
+from fractions import Fraction
 
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import (
@@ -21,6 +21,15 @@ from overlay.renderer import render_crosshair
 
 # Cada cuánto se recupera la posición superior (algunos juegos la quitan).
 _TOPMOST_INTERVAL_MS = 2000
+
+
+def _alignment_step(ratio: float) -> int:
+    """Menor número de píxeles físicos que equivale a un número entero de lógicos.
+
+    100 % → 1, 125 % → 5, 150 % → 3, 175 % → 7, 200 % → 2.
+    """
+    fraction = Fraction(ratio).limit_denominator(100)
+    return max(1, fraction.numerator)
 
 
 def window_position(monitor: win32.Monitor, size: int, placement: Placement) -> tuple[int, int]:
@@ -59,6 +68,7 @@ class OverlayWindow(QWidget):
         self._settings = settings
         self._placement = placement
         self._image = render_crosshair(settings, custom_image)
+        self._offset = QPoint(0, 0)
 
         self._topmost_timer = QTimer(self)
         self._topmost_timer.setInterval(_TOPMOST_INTERVAL_MS)
@@ -99,12 +109,25 @@ class OverlayWindow(QWidget):
         monitor = monitors[index] if 0 <= index < len(monitors) else monitors[0]
         size = self._image.width()
         x, y = window_position(monitor, size, self._placement)
-        # Qt debe conocer el tamaño (en unidades lógicas); si no, al mostrar la
-        # ventana impone su tamaño por defecto y la mirilla queda descentrada.
-        logical = math.ceil(size / self.devicePixelRatioF())
-        self.resize(logical, logical)
-        win32.place_topmost(int(self.winId()), x, y, size, size)
+        # Qt guarda la geometría en unidades lógicas (píxeles / escala DPI). Con
+        # escalas como 150 % una posición o un tamaño cualquiera no es entero en
+        # esas unidades y Qt lo redondea, descentrando la mirilla. Por eso la
+        # ventana se alinea a valores exactos y la mirilla se dibuja desplazada
+        # dentro de ella, en su píxel físico exacto.
+        step = _alignment_step(self.devicePixelRatioF())
+        left, top = (x // step) * step, (y // step) * step
+        width = -(-(x + size - left) // step) * step
+        height = -(-(y + size - top) // step) * step
+        self._offset = QPoint(x - left, y - top)
+        ratio = self.devicePixelRatioF()
+        self.resize(round(width / ratio), round(height / ratio))
+        win32.place_topmost(int(self.winId()), left, top, width, height)
         self.update()
+
+    @property
+    def crosshair_origin(self) -> QPoint:
+        """Esquina de la mirilla dentro de la ventana, en píxeles físicos."""
+        return QPoint(self._offset)
 
     # ----- Eventos -----
 
@@ -126,7 +149,7 @@ class OverlayWindow(QWidget):
         ratio = self.devicePixelRatioF()
         painter.scale(1 / ratio, 1 / ratio)
         painter.setOpacity(max(0.0, min(1.0, self._settings.opacity)))
-        painter.drawImage(QPoint(0, 0), self._image)
+        painter.drawImage(self._offset, self._image)
         painter.end()
 
     # ----- Internos -----

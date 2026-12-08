@@ -1,145 +1,107 @@
-"""Vista previa en vivo: la mirilla sobre escenas de muestra dibujadas con código."""
+"""Vista previa en vivo: la mirilla sobre una escena o sobre una captura propia."""
 
 from __future__ import annotations
 
-import random
-
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import (
-    QColor,
-    QImage,
-    QLinearGradient,
-    QPainter,
-    QPainterPath,
-    QPaintEvent,
-    QRadialGradient,
-)
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPaintEvent, QResizeEvent
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from core.models import CrosshairSettings
+from core.models import SCENES, CrosshairSettings
 from overlay.renderer import render_crosshair
+from ui.scenes import render_scene
 
-# Escenas para comprobar el contraste: identificador -> nombre visible.
-SCENES: dict[str, str] = {
-    "sky": "Cielo",
-    "forest": "Bosque",
-    "snow": "Nieve",
-    "night": "Noche",
-    "gray": "Gris neutro",
-}
 ZOOMS = (1, 2, 4)
-
-
-def _gradient(rect: QRectF, top: str, bottom: str) -> QLinearGradient:
-    gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-    gradient.setColorAt(0, QColor(top))
-    gradient.setColorAt(1, QColor(bottom))
-    return gradient
-
-
-def draw_scene(painter: QPainter, rect: QRectF, scene: str) -> None:
-    """Fondo de muestra: horizonte, relieve y algunos objetos, sin imágenes externas."""
-    rng = random.Random(scene)  # Misma escena siempre igual
-    w, h = rect.width(), rect.height()
-    horizon = rect.top() + h * 0.58
-    sky = QRectF(rect.left(), rect.top(), w, horizon - rect.top())
-    ground = QRectF(rect.left(), horizon, w, rect.bottom() - horizon)
-    painter.setPen(Qt.PenStyle.NoPen)
-
-    if scene == "gray":
-        painter.fillRect(rect, QColor("#7F7F7F"))
-        return
-
-    palettes = {
-        "sky": ("#4F8FD6", "#BFDDF5", "#6E9C4A", "#3F6B2E", "#5B7F96"),
-        "forest": ("#7FA7A0", "#D6E3C9", "#355A2A", "#1E3A1A", "#24492A"),
-        "snow": ("#A9C3DA", "#EEF3F8", "#F4F7FA", "#D5DEE8", "#B8C6D4"),
-        "night": ("#060A1A", "#1C2546", "#1A1F2B", "#0D1016", "#121725"),
-    }
-    sky_top, sky_bottom, ground_top, ground_bottom, far = palettes[scene]
-    painter.fillRect(sky, _gradient(sky, sky_top, sky_bottom))
-    painter.fillRect(ground, _gradient(ground, ground_top, ground_bottom))
-
-    if scene == "night":
-        painter.setBrush(QColor(255, 255, 255, 200))
-        for _ in range(90):
-            r = rng.uniform(0.4, 1.3)
-            painter.drawEllipse(QPointF(rect.left() + rng.random() * w, rect.top() + rng.random() * (horizon - rect.top())), r, r)
-        glow = QRadialGradient(QPointF(rect.left() + w * 0.78, rect.top() + h * 0.18), h * 0.08)
-        glow.setColorAt(0, QColor("#F5F1DC"))
-        glow.setColorAt(1, QColor(245, 241, 220, 0))
-        painter.setBrush(glow)
-        painter.drawEllipse(QPointF(rect.left() + w * 0.78, rect.top() + h * 0.18), h * 0.08, h * 0.08)
-
-    # Montañas o colinas lejanas.
-    painter.setBrush(QColor(far))
-    for i in range(5):
-        cx = rect.left() + w * (i / 4) + rng.uniform(-w * 0.05, w * 0.05)
-        painter.drawEllipse(QPointF(cx, horizon), w * rng.uniform(0.16, 0.26), h * rng.uniform(0.05, 0.10))
-
-    # Edificios o árboles a media distancia, para comprobar el contraste.
-    for i in range(7):
-        x = rect.left() + w * (0.04 + i * 0.14) + rng.uniform(-10, 10)
-        if scene == "forest":
-            painter.setBrush(QColor("#3B2A1C"))
-            painter.drawRect(QRectF(x, horizon - h * 0.06, w * 0.012, h * 0.16))
-            painter.setBrush(QColor("#2E5B26" if i % 2 else "#24481E"))
-            painter.drawEllipse(QPointF(x + w * 0.006, horizon - h * 0.12), w * 0.045, h * 0.12)
-        else:
-            height = h * rng.uniform(0.10, 0.26)
-            color = {"sky": "#8C8F94", "snow": "#7B8794", "night": "#0B0E15"}[scene]
-            painter.setBrush(QColor(color))
-            painter.drawRect(QRectF(x, horizon - height, w * 0.07, height + h * 0.02))
-            if scene == "night":
-                painter.setBrush(QColor("#E8C66A"))
-                for _ in range(4):
-                    painter.drawRect(QRectF(x + rng.uniform(4, w * 0.06), horizon - height + rng.uniform(6, height - 8), 3, 4))
+# Espera tras cambiar el tamaño antes de volver a dibujar la escena.
+_RESIZE_DELAY_MS = 120
 
 
 class PreviewWidget(QWidget):
-    """Escena + mirilla. Se redibuja solo cuando cambian los ajustes."""
+    """Escena + mirilla. La escena se dibuja una vez por tamaño y se guarda."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setMinimumSize(320, 260)
+        self.setMinimumSize(260, 200)
         self._settings = CrosshairSettings()
-        self._image: QImage | None = None
         self._crosshair = render_crosshair(self._settings)
-        self.scene = "sky"
+        self.scene = "day"
         self.zoom = 1
+        self._capture: QImage | None = None  # Captura del usuario para "custom"
+        self._cache: QImage | None = None
+        self._cache_key: tuple[str, int, int] | None = None
+
+        self._resize_timer = QTimer(self)
+        self._resize_timer.setSingleShot(True)
+        self._resize_timer.setInterval(_RESIZE_DELAY_MS)
+        self._resize_timer.timeout.connect(self.update)
+
+    # ----- Datos -----
 
     def set_crosshair(self, settings: CrosshairSettings, image: QImage | None = None) -> None:
         self._settings = settings
         self._crosshair = render_crosshair(settings, image)
         self.update()
 
-    def set_scene(self, scene: str) -> None:
-        self.scene = scene if scene in SCENES else "sky"
+    def set_scene(self, scene: str, capture: QImage | None = None) -> None:
+        self.scene = scene if scene in SCENES else "day"
+        self._capture = capture
+        self._cache_key = None
         self.update()
 
     def set_zoom(self, zoom: int) -> None:
         self.zoom = zoom if zoom in ZOOMS else 1
         self.update()
 
+    def _physical_size(self) -> QSize:
+        ratio = self.devicePixelRatioF()
+        return QSize(round(self.width() * ratio), round(self.height() * ratio))
+
+    def _scene_image(self) -> QImage | None:
+        """Escena en caché; mientras se redimensiona se reutiliza la anterior estirada."""
+        size = self._physical_size()
+        key = (self.scene, size.width(), size.height())
+        if self._cache_key != key:
+            stale = self._cache is not None and self._cache_key is not None and self._cache_key[0] == self.scene
+            if stale and self._resize_timer.isActive():
+                return self._cache
+            self._cache = render_scene(self.scene, size.width(), size.height())
+            self._cache_key = key
+        return self._cache
+
+    # ----- Dibujo -----
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._resize_timer.start()
+
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         rect = QRectF(self.rect())
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 10.0, 10.0)
+        painter.setClipPath(clip)
+
+        # Todo se pinta en píxeles físicos, igual que el overlay.
+        ratio = self.devicePixelRatioF()
+        size = self._physical_size()
+        center = QPointF(size.width() / 2, size.height() / 2)
+        painter.scale(1 / ratio, 1 / ratio)
+
         painter.save()
-        path = QPainterPath()
-        path.addRoundedRect(rect, 10.0, 10.0)
-        painter.setClipPath(path)
         if self.zoom > 1:
-            # Al ampliar, la escena se amplía con la misma proporción que la mirilla.
-            painter.translate(rect.center())
+            painter.translate(center)
             painter.scale(self.zoom, self.zoom)
-            painter.translate(-rect.center())
-        draw_scene(painter, rect, self.scene)
+            painter.translate(-center)
+        if self.scene == "custom":
+            self._draw_capture(painter, size)
+        else:
+            scene = self._scene_image()
+            if scene is not None:
+                painter.drawImage(QRectF(0, 0, size.width(), size.height()), scene)
         painter.restore()
 
-        # La mirilla se pinta en píxeles físicos, igual que en el overlay.
-        ratio = self.devicePixelRatioF()
         crosshair = self._crosshair
         if self.zoom > 1:
             crosshair = crosshair.scaled(
@@ -148,13 +110,29 @@ class PreviewWidget(QWidget):
                 Qt.AspectRatioMode.IgnoreAspectRatio,
                 Qt.TransformationMode.FastTransformation,  # Píxeles nítidos al ampliar
             )
-        painter.save()
-        painter.scale(1 / ratio, 1 / ratio)
-        physical_w, physical_h = round(rect.width() * ratio), round(rect.height() * ratio)
         painter.setOpacity(max(0.0, min(1.0, self._settings.opacity)))
         painter.drawImage(
-            QPointF(physical_w // 2 - crosshair.width() // 2, physical_h // 2 - crosshair.height() // 2),
+            QPointF(size.width() // 2 - crosshair.width() // 2, size.height() // 2 - crosshair.height() // 2),
             crosshair,
         )
-        painter.restore()
         painter.end()
+
+    def _draw_capture(self, painter: QPainter, size: QSize) -> None:
+        """La captura va a escala 1:1 (un píxel de la captura = un píxel de pantalla),
+        centrada, para ver la mirilla al tamaño exacto que tendrá en el juego."""
+        painter.fillRect(QRectF(0, 0, size.width(), size.height()), QColor("#14161B"))
+        if self._capture is None:
+            painter.setPen(QColor("#8A93A6"))
+            font = QFont(self.font())
+            font.setPixelSize(round(14 * self.devicePixelRatioF()))
+            painter.setFont(font)
+            painter.drawText(
+                QRectF(0, 0, size.width(), size.height()),
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                "Carga una captura de tu juego con «Elegir captura…»",
+            )
+            return
+        image = self._capture
+        painter.drawImage(
+            QPointF(size.width() // 2 - image.width() // 2, size.height() // 2 - image.height() // 2), image
+        )

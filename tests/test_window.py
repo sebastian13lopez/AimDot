@@ -28,6 +28,13 @@ def test_la_ventana_queda_centrada_y_con_el_tamano_de_la_mirilla(qapp: QApplicat
                 qapp.processEvents()
             size = window._image.width()
             x, y = window_position(win32.list_monitors()[0], size, Placement())
-            assert _native_rect(window) == (x, y, size, size)
+            left, top, width, height = _native_rect(window)
+            origin = window.crosshair_origin
+            # La mirilla cae en su píxel físico exacto, con cualquier escala DPI.
+            assert (left + origin.x(), top + origin.y()) == (x, y)
+            assert width >= origin.x() + size and height >= origin.y() + size
+            # Qt conoce el mismo tamaño, sin redondeos que la desplacen.
+            ratio = window.devicePixelRatioF()
+            assert (round(window.width() * ratio), round(window.height() * ratio)) == (width, height)
     finally:
         window.close()

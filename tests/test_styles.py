@@ -87,3 +87,56 @@ def test_imagen_propia_escalada_y_centrada() -> None:
 
 def test_estilo_imagen_sin_archivo_no_dibuja_nada() -> None:
     assert not _opaque(render_crosshair(CrosshairSettings(style="image")))
+
+
+# ----- Estilos añadidos en la revisión de la v1.0 -----
+
+
+def test_x_diagonal_no_tiene_brazos_rectos() -> None:
+    image = render_crosshair(CrosshairSettings(style="x", length=10, gap=2, outline_enabled=False))
+    c = image.width() // 2
+    assert image.pixelColor(c + 9, c - 1).alpha() == 0  # Sin brazo horizontal
+    assert image.pixelColor(c + 6, c + 6).alpha() > 200  # Brazo en diagonal
+
+
+def test_cruz_asimetrica_respeta_cada_largo() -> None:
+    settings = CrosshairSettings(style="cross_split", length=20, vertical_length=5, gap=0, thickness=2, outline_enabled=False)
+    pixels = _opaque(render_crosshair(settings))
+    xs = {x for x, _ in pixels}
+    ys = {y for _, y in pixels}
+    assert max(xs) - min(xs) + 1 == 20 * 2 + 2
+    assert max(ys) - min(ys) + 1 == 5 * 2 + 2
+
+
+def test_circulo_segmentado_deja_huecos() -> None:
+    settings = CrosshairSettings(style="circle_segmented", circle_radius=20, gap=10, segments=4, outline_enabled=False)
+    image = render_crosshair(settings)
+    c = image.width() // 2
+    assert image.pixelColor(c, c - 20).alpha() == 0  # Hueco arriba
+    assert image.pixelColor(c - 20, c).alpha() == 0  # Hueco a la izquierda
+    assert image.pixelColor(round(c + 14.1), round(c - 14.1)).alpha() > 200  # Tramo a 45°
+
+
+def test_cuadrado_nitido_y_hueco() -> None:
+    settings = CrosshairSettings(style="square", circle_radius=8, thickness=2, outline_enabled=False)
+    image = render_crosshair(settings)
+    c = image.width() // 2
+    assert image.pixelColor(c, c).alpha() == 0
+    # Bordes alineados a píxel: o totalmente opacos o totalmente transparentes.
+    assert {image.pixelColor(x, c).alpha() for x in range(image.width())} <= {0, 255}
+
+
+def test_chevron_apunta_hacia_arriba() -> None:
+    pixels = _opaque(render_crosshair(CrosshairSettings(style="chevron", length=12, outline_enabled=False)))
+    top = min(y for _, y in pixels)
+    tip_xs = [x for x, y in pixels if y == top]
+    xs = [x for x, _ in pixels]
+    assert abs(sum(tip_xs) / len(tip_xs) - (min(xs) + max(xs)) / 2) < 1.5  # Punta centrada
+
+
+@pytest.mark.parametrize("style", ["triangle", "square", "chevron", "circle_segmented", "x"])
+def test_figuras_con_contorno_y_giro_caben_en_el_lienzo(style: str) -> None:
+    settings = CrosshairSettings(style=style, length=60, circle_radius=60, thickness=8, outline_thickness=6, rotation=33)
+    image = render_crosshair(settings)
+    edge = [*(image.pixelColor(i, 0) for i in range(image.width())), *(image.pixelColor(0, i) for i in range(image.height()))]
+    assert all(color.alpha() == 0 for color in edge)

@@ -5,13 +5,17 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import dataclass, field
+import re
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from core.hotkeys import HotkeySettings
-from core.models import CrosshairSettings, Placement
-from core.presets import factory_profiles
-from core.profiles import Profile, parse_profiles, unique_name
+from core.models import SCENES, CrosshairSettings, Placement
+from core.presets import PRESETS_VERSION, factory_profiles
+from core.profiles import MAX_PROFILES, Profile, parse_profiles, unique_name
+
+# Nombre de una captura de fondo guardada (sin rutas).
+BACKGROUND_NAME = re.compile(r"[A-Za-z0-9_-]{1,80}\.(png|jpg)")
 
 # Versión 1: una sola mirilla. Versión 2: lista de perfiles.
 CONFIG_VERSION = 2
@@ -30,15 +34,36 @@ class GeneralSettings:
     """Preferencias de la aplicación (no dependen del perfil)."""
 
     start_minimized: bool = False
+    # Oculta el overlay mientras la ventana de AimDot está delante, para que no
+    # se vea duplicado junto a la vista previa.
+    hide_while_configuring: bool = True
+    preview_scene: str = "day"
+    preview_image: str = ""  # Captura propia dentro de %APPDATA%/AimDot/backgrounds
+    # Presets de fábrica que ya conoce esta configuración (ver core/presets.py).
+    presets_version: int = PRESETS_VERSION
 
-    def to_dict(self) -> dict[str, bool]:
-        return {"start_minimized": self.start_minimized}
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
 
     @classmethod
     def from_dict(cls, data: object) -> GeneralSettings:
-        if isinstance(data, dict) and isinstance(data.get("start_minimized"), bool):
-            return cls(data["start_minimized"])
-        return cls()
+        if not isinstance(data, dict):
+            return cls(presets_version=1)  # Configuración anterior a este bloque
+        values: dict[str, object] = {}
+        for name in ("start_minimized", "hide_while_configuring"):
+            if isinstance(data.get(name), bool):
+                values[name] = data[name]
+        if data.get("preview_scene") in SCENES:
+            values["preview_scene"] = data["preview_scene"]
+        image = data.get("preview_image")
+        if isinstance(image, str) and (image == "" or BACKGROUND_NAME.fullmatch(image)):
+            values["preview_image"] = image
+        version = data.get("presets_version")
+        # Las configuraciones anteriores a este campo tenían los 5 presets originales.
+        values["presets_version"] = (
+            version if isinstance(version, int) and not isinstance(version, bool) else 1
+        )
+        return cls(**values)  # type: ignore[arg-type]
 
 
 @dataclass(frozen=True)
@@ -83,6 +108,14 @@ def _migrate_v1(data: dict) -> tuple[Profile, ...]:
     return tuple(result)
 
 
+def add_missing_presets(profiles: tuple[Profile, ...]) -> tuple[Profile, ...]:
+    """Añade al final los presets de fábrica cuyo nombre aún no existe."""
+    names = {p.name.casefold() for p in profiles}
+    missing = [p for p in factory_profiles() if p.name.casefold() not in names]
+    room = max(0, MAX_PROFILES - len(profiles))
+    return (*profiles, *missing[:room])
+
+
 class ConfigStore:
     """Lee y escribe la configuración sin dejar nunca un archivo a medias."""
 
@@ -90,6 +123,7 @@ class ConfigStore:
         self.directory = directory or default_config_dir()
         self.path = self.directory / "config.json"
         self.images_dir = self.directory / "images"
+        self.backgrounds_dir = self.directory / "backgrounds"
 
     def load(self) -> LoadResult:
         """Carga la configuración; ante cualquier fallo devuelve la de fábrica."""
@@ -120,10 +154,14 @@ class ConfigStore:
             if not profiles:
                 profiles = factory_profiles()
                 warning = "No había perfiles válidos. Se restauraron los de fábrica."
+            elif general.presets_version < PRESETS_VERSION:
+                # Una versión nueva de AimDot trae presets nuevos: se añaden una vez.
+                profiles = add_missing_presets(profiles)
         elif "crosshair" in data:
             profiles = _migrate_v1(data)
         else:
             profiles = factory_profiles()
+        general = replace(general, presets_version=PRESETS_VERSION)
 
         active = data.get("active", 0)
         if isinstance(active, bool) or not isinstance(active, int) or not 0 <= active < len(profiles):

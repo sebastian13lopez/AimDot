@@ -7,9 +7,9 @@ from dataclasses import replace
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from core.config import AppConfig, ConfigStore
+from core.config import AppConfig, ConfigStore, add_missing_presets
 from core.hotkeys import HotkeyManager, HotkeySettings, HotkeyStatus
-from core.images import ImageStore
+from core.images import BackgroundStore, ImageStore
 from core.models import CrosshairSettings, Placement
 from core.profiles import MAX_PROFILES, Profile, clean_name, unique_name
 from overlay.window import OverlayWindow
@@ -38,7 +38,11 @@ class AppController(QObject):
         super().__init__(parent)
         self.store = store
         self.images = ImageStore(store.images_dir)
+        self.backgrounds = BackgroundStore(store.backgrounds_dir)
         self.config = config
+        # Visibilidad: la que pide el usuario y si la ventana de ajustes está delante.
+        self._wanted_visible = True
+        self._configuring = False
         self.overlay = OverlayWindow(
             config.crosshair, config.placement, self.images.load(config.crosshair.image_name)
         )
@@ -131,19 +135,45 @@ class AppController(QObject):
             active -= 1
         self._commit(profiles, active, switched=index == self.active_index)
 
+    def restore_missing_presets(self) -> int:
+        """Vuelve a añadir los presets de fábrica que falten. Devuelve cuántos."""
+        profiles = add_missing_presets(self.profiles)
+        added = len(profiles) - len(self.profiles)
+        if added:
+            self._commit(list(profiles), self.active_index, switched=False)
+        return added
+
     # ----- Visibilidad y atajos -----
 
     @property
     def overlay_visible(self) -> bool:
-        return self.overlay.isVisible()
+        """Lo que quiere el usuario (interruptor, atajo o bandeja)."""
+        return self._wanted_visible
 
     def set_overlay_visible(self, visible: bool) -> None:
-        if visible != self.overlay.isVisible():
-            self.overlay.setVisible(visible)
+        if visible != self._wanted_visible:
+            self._wanted_visible = visible
+            self.refresh_visibility()
             self.overlay_visibility_changed.emit(visible)
 
     def toggle_overlay(self) -> None:
-        self.set_overlay_visible(not self.overlay.isVisible())
+        self.set_overlay_visible(not self._wanted_visible)
+
+    @property
+    def overlay_suppressed(self) -> bool:
+        """La mirilla debería verse pero está apartada mientras se configura."""
+        return self._wanted_visible and self._configuring and self.config.general.hide_while_configuring
+
+    def set_configuring(self, configuring: bool) -> None:
+        """La ventana de AimDot está delante: el overlay se aparta si así se eligió."""
+        self._configuring = configuring
+        self.refresh_visibility()
+
+    def refresh_visibility(self) -> None:
+        hidden = self._configuring and self.config.general.hide_while_configuring
+        show = self._wanted_visible and not hidden
+        if show != self.overlay.isVisible():
+            self.overlay.setVisible(show)
 
     def start_hotkeys(self) -> dict[str, HotkeyStatus]:
         """Registra los atajos guardados (se llama al arrancar la app)."""
@@ -179,10 +209,16 @@ class AppController(QObject):
         elif action == "previous_profile":
             self.step_profile(-1)
 
-    def set_start_minimized(self, enabled: bool) -> None:
-        if enabled != self.config.general.start_minimized:
-            self.config = replace(self.config, general=replace(self.config.general, start_minimized=enabled))
+    def set_general(self, **changes: object) -> None:
+        """Cambia preferencias generales (inicio minimizado, fondo, etc.)."""
+        general = replace(self.config.general, **changes)
+        if general != self.config.general:
+            self.config = replace(self.config, general=general)
             self._save_timer.start()
+            self.refresh_visibility()
+
+    def set_start_minimized(self, enabled: bool) -> None:
+        self.set_general(start_minimized=enabled)
 
     # ----- Guardado -----
 

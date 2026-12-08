@@ -28,9 +28,9 @@ NUMBERS = tuple(int(part) for part in VERSION.split(".")) + (0,) * (4 - len(VERS
 datas = [
     (str(LOGO / "AimDot.ico"), "assets/AimDot logo"),
     (str(LOGO / "logo.svg"), "assets/AimDot logo"),
-    (str(ROOT / "assets" / "icons" / "check.svg"), "assets/icons"),
-    (str(ROOT / "assets" / "icons" / "chevron-down.svg"), "assets/icons"),
 ]
+# Todos los iconos SVG de la interfaz (casillas, interruptores, flechas…).
+datas += [(str(icon), "assets/icons") for icon in sorted((ROOT / "assets" / "icons").glob("*.svg"))]
 
 # Módulos que AimDot no usa: se excluyen para reducir el tamaño.
 excludes = [

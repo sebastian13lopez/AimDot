@@ -7,17 +7,20 @@ import winreg
 from pathlib import Path
 
 import pytest
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QColor, QImage
 
 from core import autostart
 from core.config import ConfigStore, GeneralSettings
 from core.controller import AppController
+from core.images import ImageError
 from core.models import CrosshairSettings
 from core.paths import resource_path
 from core.single_instance import SingleInstance, instance_key
 from ui.logo import app_icon, logo_pixmap
 from ui.main_window import FULLSCREEN_NOTICE, MainWindow
-from ui.preview import SCENES, PreviewWidget, draw_scene
+from core.models import SCENES
+from ui.preview import PreviewWidget
+from ui.scenes import render_scene
 from ui.tray import TrayIcon
 
 
@@ -33,6 +36,9 @@ def test_recursos_del_logo_y_del_tema_existen() -> None:
         "assets/AimDot logo/logo.svg",
         "assets/icons/check.svg",
         "assets/icons/chevron-down.svg",
+        "assets/icons/chevron-right.svg",
+        "assets/icons/switch-on.svg",
+        "assets/icons/switch-off.svg",
     ):
         assert resource_path(relative).is_file(), relative
 
@@ -46,14 +52,39 @@ def test_logo_e_icono_se_cargan(qapp) -> None:
     assert image.pixelColor(34, 34).name() == "#00e5ff"  # Punto central del logo
 
 
-@pytest.mark.parametrize("scene", SCENES)
+@pytest.mark.parametrize("scene", [s for s in SCENES if s != "custom"])
 def test_cada_escena_se_dibuja(qapp, scene: str) -> None:
-    image = QImage(200, 120, QImage.Format.Format_ARGB32)
-    image.fill(0)
-    painter = QPainter(image)
-    draw_scene(painter, image.rect().toRectF(), scene)
-    painter.end()
-    assert image.pixelColor(100, 10).alpha() == 255
+    image = render_scene(scene, 320, 200)
+    assert image.size().toTuple() == (320, 200)
+    assert image.pixelColor(160, 10).alpha() == 255
+    # Siempre igual: no cambia entre dos dibujos.
+    assert render_scene(scene, 320, 200) == image
+    if scene != "gray":  # Hay variación de color (no es un fondo plano)
+        colors = {image.pixelColor(x, y).name() for x in range(0, 320, 16) for y in range(0, 200, 16)}
+        assert len(colors) > 20
+
+
+def test_captura_propia_como_fondo(qapp, controller: AppController, tmp_path: Path) -> None:
+    source = QImage(2560, 1440, QImage.Format.Format_RGB32)
+    source.fill(QColor("#336699"))
+    path = tmp_path / "captura.png"
+    source.save(str(path))
+    window = MainWindow(controller)
+    window.load_capture(path)
+    general = controller.config.general
+    assert general.preview_scene == "custom" and general.preview_image.endswith(".jpg")
+    assert window.capture_button.isVisibleTo(window)
+    controller.flush()
+    assert controller.store.load().config.general.preview_image == general.preview_image
+
+    window.preview.set_crosshair(CrosshairSettings(style="dot", dot_size=2, outline_enabled=False))
+    pixel = window.preview.grab().toImage().pixelColor(20, 20)
+    assert abs(pixel.blue() - 0x99) < 6  # Se ve la captura (con pérdida JPG mínima)
+
+    bad = tmp_path / "no_es_imagen.png"
+    bad.write_bytes(b"hola")
+    with pytest.raises(ImageError):
+        controller.backgrounds.import_background(bad)
 
 
 def test_vista_previa_muestra_la_mirilla_al_centro(qapp) -> None:
@@ -64,7 +95,7 @@ def test_vista_previa_muestra_la_mirilla_al_centro(qapp) -> None:
     image = preview.grab().toImage()
     center = image.pixelColor(image.width() // 2 - 1, image.height() // 2 - 1)
     assert center.name() == "#ff0000"
-    assert image.pixelColor(10, 10).name() == "#7f7f7f"
+    assert image.pixelColor(10, 10).name() == "#808080"
 
 
 def test_la_ventana_completa(controller: AppController) -> None:
@@ -153,7 +184,35 @@ def test_iniciar_minimizado_se_guarda(controller: AppController) -> None:
     window = MainWindow(controller)
     window.settings.minimized_check.setChecked(True)
     controller.flush()
-    assert controller.store.load().config.general == GeneralSettings(start_minimized=True)
+    assert controller.store.load().config.general.start_minimized is True
+
+
+def test_ocultar_mirilla_mientras_configuro(controller: AppController) -> None:
+    assert controller.config.general.hide_while_configuring  # Activado de fábrica
+    controller.refresh_visibility()
+    assert controller.overlay.isVisible()
+    controller.set_configuring(True)
+    assert not controller.overlay.isVisible()
+    assert controller.overlay_visible  # El usuario la sigue queriendo visible
+    assert controller.overlay_suppressed
+    controller.set_configuring(False)
+    assert controller.overlay.isVisible()
+
+    controller.set_general(hide_while_configuring=False)
+    controller.set_configuring(True)
+    assert controller.overlay.isVisible()
+    assert not controller.overlay_suppressed
+    controller.overlay.close()
+
+
+def test_preferencias_generales_se_validan() -> None:
+    assert GeneralSettings.from_dict({"preview_scene": "marte", "preview_image": "../x.jpg"}) == GeneralSettings(
+        presets_version=1
+    )
+    loaded = GeneralSettings.from_dict(
+        {"preview_scene": "desert", "preview_image": "abc.jpg", "hide_while_configuring": False}
+    )
+    assert (loaded.preview_scene, loaded.preview_image, loaded.hide_while_configuring) == ("desert", "abc.jpg", False)
 
 
 @pytest.fixture

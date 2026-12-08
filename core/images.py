@@ -64,3 +64,66 @@ class ImageStore:
             except (OSError, ImageError):
                 return None
         return self._cache[name]
+
+
+# ----- Capturas de pantalla para el fondo de la vista previa -----
+
+BACKGROUND_MAX_SIDE = 8192
+_BACKGROUND_MAX_BYTES = 40_000_000
+_BACKGROUND_FORMATS = {b"png", b"jpeg", b"jpg", b"bmp", b"webp"}
+BACKGROUND_FILTER = "Imágenes (*.png *.jpg *.jpeg *.bmp *.webp)"
+
+
+class BackgroundStore:
+    """Guarda una sola captura propia (en JPG) para usarla como fondo."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        self._cached: tuple[str, QImage] | None = None
+
+    def import_background(self, source: Path) -> str:
+        """Copia la captura y devuelve su nombre. Borra la anterior."""
+        try:
+            if source.stat().st_size > _BACKGROUND_MAX_BYTES:
+                raise ImageError("La imagen supera los 40 MB.")
+            data = source.read_bytes()
+        except OSError as error:
+            raise ImageError(f"No se pudo leer la imagen: {error}") from error
+
+        buffer = QBuffer()
+        buffer.setData(QByteArray(data))
+        buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+        reader = QImageReader(buffer)
+        reader.setDecideFormatFromContent(True)
+        if bytes(reader.format()) not in _BACKGROUND_FORMATS:
+            raise ImageError("Formato no admitido. Usa una captura PNG, JPG, BMP o WebP.")
+        size = reader.size()
+        if size.width() > BACKGROUND_MAX_SIDE or size.height() > BACKGROUND_MAX_SIDE:
+            raise ImageError(f"La imagen no puede superar {BACKGROUND_MAX_SIDE}×{BACKGROUND_MAX_SIDE} píxeles.")
+        image = reader.read()
+        if image.isNull():
+            raise ImageError("No se pudo leer la imagen: el archivo parece dañado.")
+        image = image.convertToFormat(QImage.Format.Format_RGB32)  # Sin transparencia
+
+        name = f"{hashlib.sha256(data).hexdigest()[:16]}.jpg"
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            if not image.save(str(self.directory / name), "JPG", 92):
+                raise OSError("no se pudo escribir el archivo")
+            for old in self.directory.glob("*.jpg"):
+                if old.name != name:
+                    old.unlink(missing_ok=True)
+        except OSError as error:
+            raise ImageError(f"No se pudo guardar la imagen: {error}") from error
+        self._cached = (name, image)
+        return name
+
+    def load(self, name: str) -> QImage | None:
+        if not name:
+            return None
+        if self._cached is None or self._cached[0] != name:
+            image = QImage(str(self.directory / name))
+            if image.isNull():
+                return None
+            self._cached = (name, image)
+        return self._cached[1]

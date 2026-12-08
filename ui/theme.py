@@ -81,12 +81,30 @@ QSlider::handle:horizontal:hover {{ background: #FFFFFF; }}
 QSlider::sub-page:horizontal:disabled {{ background: #3A404C; }}
 QSlider::handle:horizontal:disabled {{ background: #4A5060; }}
 
-QCheckBox {{ spacing: 8px; }}
+/* Las casillas se muestran como interruptores en el color de acento. */
+QCheckBox {{ spacing: 10px; }}
 QCheckBox:disabled {{ color: #59606E; }}
-QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 5px; border: 1px solid #3A4252; background: {SURFACE_2}; }}
-QCheckBox::indicator:hover {{ border-color: {ACCENT}; }}
-QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; image: url({_icon("check.svg")}); }}
-QCheckBox::indicator:checked:disabled {{ background: #3A404C; border-color: #3A404C; }}
+QCheckBox::indicator {{ width: 34px; height: 20px; border: none; background: transparent; image: url({_icon("switch-off.svg")}); }}
+QCheckBox::indicator:hover {{ image: url({_icon("switch-off-hover.svg")}); }}
+QCheckBox::indicator:checked {{ image: url({_icon("switch-on.svg")}); }}
+QCheckBox::indicator:disabled {{ image: url({_icon("switch-off-disabled.svg")}); }}
+QCheckBox::indicator:checked:disabled {{ image: url({_icon("switch-on-disabled.svg")}); }}
+
+/* Secciones plegables del panel derecho. */
+QFrame#section {{ border: none; border-top: 1px solid #232833; }}
+QToolButton#sectionHeader {{
+    border: none; background: transparent; color: {MUTED}; font-weight: 700; font-size: 8pt;
+    padding: 4px 0; text-align: left;
+}}
+QToolButton#sectionHeader:hover {{ color: {TEXT}; }}
+QPushButton#link {{ background: transparent; border: none; color: {MUTED}; padding: 2px 4px; font-weight: 600; font-size: 8.5pt; }}
+QPushButton#link:hover {{ color: {ACCENT}; }}
+QPushButton#link:disabled {{ color: #3E4450; background: transparent; }}
+
+/* Miniaturas de estilo. */
+QToolButton#styleTile {{ background: {SURFACE_2}; border: 1px solid #2A2F3A; border-radius: 8px; }}
+QToolButton#styleTile:hover {{ border-color: #4A5366; }}
+QToolButton#styleTile:checked {{ background: #0E3440; border: 2px solid {ACCENT}; }}
 
 QGroupBox {{
     border: none; border-top: 1px solid #232833; margin-top: 18px; padding-top: 12px;
