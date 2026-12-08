@@ -6,98 +6,158 @@ es cuadrada, de lado par, y su centro geométrico es el centro de la mirilla.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter
+import math
 
-from core.models import CrosshairSettings
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+
+from core.models import CIRCLE_STYLES, CROSS_STYLES, DOT_STYLES, CrosshairSettings
 
 # Margen libre alrededor del dibujo para el suavizado de bordes.
 _MARGIN = 4
+# Tamaño máximo en pantalla de una imagen propia.
+_MAX_IMAGE_SIDE = 512
 
 
-def canvas_size(settings: CrosshairSettings) -> int:
-    """Lado (par) de la imagen necesaria para contener la mirilla."""
-    outline = settings.outline_thickness if settings.outline_enabled else 0
-    arm_reach = settings.thickness / 2 + settings.gap + settings.length
-    dot_reach = settings.dot_size / 2 if settings.dot_enabled else 0
-    reach = int(max(arm_reach, dot_reach) + 0.5) + outline + _MARGIN
-    return reach * 2
+def _image_target_size(settings: CrosshairSettings, image: QImage) -> QSize:
+    """Tamaño de la imagen propia tras aplicar la escala y el máximo."""
+    scale = settings.image_scale / 100
+    width, height = image.width() * scale, image.height() * scale
+    limit = min(1.0, _MAX_IMAGE_SIDE / max(width, height))
+    return QSize(max(1, round(width * limit)), max(1, round(height * limit)))
 
 
-def _arm_rects(settings: CrosshairSettings, size: int) -> list[QRect]:
+def canvas_size(settings: CrosshairSettings, image: QImage | None = None) -> int:
+    """Lado (par) de la imagen necesaria para contener la mirilla, ya rotada."""
+    rotated = settings.rotation % 90 != 0
+    o = settings.outline_thickness if settings.outline_enabled else 0
+    t = settings.thickness
+    reach = 0.0
+
+    if settings.style == "image":
+        if image is not None:
+            size = _image_target_size(settings, image)
+            w, h = size.width(), size.height()
+            reach = math.hypot(w, h) / 2 if rotated else max(w, h) / 2
+    else:
+        if settings.style in CROSS_STYLES:
+            along = t / 2 + settings.gap + settings.length + o
+            reach = math.hypot(along, t / 2 + o) if rotated else along
+        if settings.style in DOT_STYLES:
+            reach = max(reach, settings.dot_size / 2 + o)
+        if settings.style in CIRCLE_STYLES:
+            reach = max(reach, settings.circle_radius + t / 2 + o)
+
+    return (math.ceil(reach) + _MARGIN) * 2
+
+
+def _arm_rects(settings: CrosshairSettings, size: int) -> list[QRectF]:
     """Rectángulos de los brazos, alineados a píxeles enteros para que salgan nítidos.
 
-    La separación se mide desde el borde del cuadrado central, así los cuatro
-    brazos quedan simétricos también con grosores impares.
+    La separación se mide desde el borde del cuadrado central, así los brazos
+    quedan simétricos también con grosores impares.
     """
     t, gap, length = settings.thickness, settings.gap, settings.length
-    if t <= 0 or length <= 0:
+    if settings.style not in CROSS_STYLES or length <= 0:
         return []
     start = size // 2 - (t + 1) // 2  # Borde superior/izquierdo del centro
     end = start + t
-    rects = [
-        QRect(start, start - gap - length, t, length),  # Arriba
-        QRect(start, end + gap, t, length),  # Abajo
-        QRect(start - gap - length, start, length, t),  # Izquierda
-        QRect(end + gap, start, length, t),  # Derecha
-    ]
-    if gap == 0:
-        rects.append(QRect(start, start, t, t))  # Rellena el hueco central
+    arms = (
+        (settings.arm_top and settings.style != "t", QRectF(start, start - gap - length, t, length)),
+        (settings.arm_bottom, QRectF(start, end + gap, t, length)),
+        (settings.arm_left, QRectF(start - gap - length, start, length, t)),
+        (settings.arm_right, QRectF(end + gap, start, length, t)),
+    )
+    rects = [rect for enabled, rect in arms if enabled]
+    if rects and gap == 0:
+        rects.append(QRectF(start, start, t, t))  # Rellena el hueco central
     return rects
+
+
+def _center(settings: CrosshairSettings, size: int) -> float:
+    """Coordenada del centro exacto de las líneas (x e y son iguales)."""
+    t = settings.thickness
+    return size // 2 - (t + 1) // 2 + t / 2
 
 
 def _dot_rect(settings: CrosshairSettings, size: int) -> QRectF | None:
     """Punto central, concéntrico con la cruz."""
     d = settings.dot_size
-    if not settings.dot_enabled or d <= 0:
+    if settings.style not in DOT_STYLES:
         return None
-    t = settings.thickness
-    center = size // 2 - (t + 1) // 2 + t / 2
-    origin = int(center - d / 2)
+    origin = int(_center(settings, size) - d / 2)
     return QRectF(origin, origin, d, d)
 
 
-def _draw_dot(painter: QPainter, rect: QRectF, color: QColor, square: bool) -> None:
-    """Los puntos muy pequeños se dibujan cuadrados para que no se difuminen."""
-    if square:
-        painter.fillRect(rect, color)
-    else:
-        painter.setBrush(color)
-        painter.drawEllipse(rect)
+def _draw_shapes(painter: QPainter, settings: CrosshairSettings, size: int, grow: int, color: QColor) -> None:
+    """Dibuja todas las formas engordadas `grow` píxeles (0 = relleno, >0 = contorno)."""
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+
+    for rect in _arm_rects(settings, size):
+        painter.drawRect(rect.adjusted(-grow, -grow, grow, grow))
+
+    dot = _dot_rect(settings, size)
+    if dot is not None:
+        grown = dot.adjusted(-grow, -grow, grow, grow)
+        # Los puntos muy pequeños van cuadrados para que no se difuminen.
+        if settings.dot_size <= 3:
+            painter.drawRect(grown)
+        else:
+            painter.drawEllipse(grown)
+
+    if settings.style in CIRCLE_STYLES:
+        center = _center(settings, size)
+        pen = QPen(color)
+        pen.setWidthF(settings.thickness + grow * 2)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        radius = settings.circle_radius
+        painter.drawEllipse(QPointF(center, center), radius, radius)
 
 
-def render_crosshair(settings: CrosshairSettings) -> QImage:
+def _draw_image(painter: QPainter, settings: CrosshairSettings, size: int, image: QImage) -> None:
+    target = _image_target_size(settings, image)
+    if target != image.size():
+        image = image.scaled(
+            target,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    painter.drawImage(
+        QPointF(size // 2 - target.width() // 2, size // 2 - target.height() // 2), image
+    )
+
+
+def render_crosshair(settings: CrosshairSettings, image: QImage | None = None) -> QImage:
     """Genera la imagen de la mirilla a opacidad completa.
 
-    La opacidad se aplica al pintar la imagen, para que los solapes entre
-    contorno, brazos y punto no se vean más oscuros.
+    La opacidad se aplica al pintar el resultado, para que los solapes entre
+    contorno, brazos y punto no se vean más oscuros. `image` es el PNG propio y
+    solo se usa con el estilo "image".
     """
-    size = canvas_size(settings)
-    image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
-    image.fill(Qt.GlobalColor.transparent)
+    size = canvas_size(settings, image)
+    canvas = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    canvas.fill(Qt.GlobalColor.transparent)
 
-    painter = QPainter(image)
+    painter = QPainter(canvas)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-    arms = _arm_rects(settings, size)
-    dot = _dot_rect(settings, size)
-    square_dot = settings.dot_size <= 3  # El contorno usa la misma forma
+    if settings.rotation % 360:
+        pivot = size / 2 if settings.style == "image" else _center(settings, size)
+        painter.translate(pivot, pivot)
+        painter.rotate(settings.rotation)
+        painter.translate(-pivot, -pivot)
 
-    # Primero todo el contorno y después el relleno, para que no se pisen.
-    if settings.outline_enabled and settings.outline_thickness > 0:
-        o = settings.outline_thickness
-        outline_color = QColor(settings.outline_color)
-        for rect in arms:
-            painter.fillRect(rect.adjusted(-o, -o, o, o), outline_color)
-        if dot is not None:
-            _draw_dot(painter, dot.adjusted(-o, -o, o, o), outline_color, square_dot)
-
-    color = QColor(settings.color)
-    for rect in arms:
-        painter.fillRect(rect, color)
-    if dot is not None:
-        _draw_dot(painter, dot, color, square_dot)
+    if settings.style == "image":
+        if image is not None:
+            _draw_image(painter, settings, size, image)
+    else:
+        # Primero todo el contorno y después el relleno, para que no se pisen.
+        if settings.outline_enabled:
+            _draw_shapes(painter, settings, size, settings.outline_thickness, QColor(settings.outline_color))
+        _draw_shapes(painter, settings, size, 0, QColor(settings.color))
 
     painter.end()
-    return image
+    return canvas

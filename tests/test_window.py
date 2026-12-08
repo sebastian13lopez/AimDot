@@ -18,15 +18,14 @@ def _native_rect(window: OverlayWindow) -> tuple[int, int, int, int]:
     return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
 
 
-def test_la_ventana_queda_centrada_y_con_el_tamano_de_la_mirilla() -> None:
-    app = QApplication.instance() or QApplication([])
+def test_la_ventana_queda_centrada_y_con_el_tamano_de_la_mirilla(qapp: QApplication) -> None:
     window = OverlayWindow(CrosshairSettings(), Placement())
     window.show()
     try:
         for settings in (CrosshairSettings(), CrosshairSettings(length=40), CrosshairSettings()):
             window.set_settings(settings)
             for _ in range(5):
-                app.processEvents()
+                qapp.processEvents()
             size = window._image.width()
             x, y = window_position(win32.list_monitors()[0], size, Placement())
             assert _native_rect(window) == (x, y, size, size)

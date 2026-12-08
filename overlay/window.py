@@ -5,7 +5,14 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QPainter, QPaintEvent, QScreen, QShowEvent
+from PySide6.QtGui import (
+    QGuiApplication,
+    QImage,
+    QPainter,
+    QPaintEvent,
+    QScreen,
+    QShowEvent,
+)
 from PySide6.QtWidgets import QWidget
 
 from core.models import CrosshairSettings, Placement
@@ -30,7 +37,12 @@ class OverlayWindow(QWidget):
     apenas consume CPU.
     """
 
-    def __init__(self, settings: CrosshairSettings, placement: Placement) -> None:
+    def __init__(
+        self,
+        settings: CrosshairSettings,
+        placement: Placement,
+        custom_image: QImage | None = None,
+    ) -> None:
         super().__init__(
             None,
             Qt.WindowType.FramelessWindowHint
@@ -46,7 +58,7 @@ class OverlayWindow(QWidget):
 
         self._settings = settings
         self._placement = placement
-        self._image = render_crosshair(settings)
+        self._image = render_crosshair(settings, custom_image)
 
         self._topmost_timer = QTimer(self)
         self._topmost_timer.setInterval(_TOPMOST_INTERVAL_MS)
@@ -66,10 +78,10 @@ class OverlayWindow(QWidget):
 
     # ----- API pública -----
 
-    def set_settings(self, settings: CrosshairSettings) -> None:
+    def set_settings(self, settings: CrosshairSettings, custom_image: QImage | None = None) -> None:
         """Cambia el aspecto de la mirilla en tiempo real."""
         self._settings = settings
-        self._image = render_crosshair(settings)
+        self._image = render_crosshair(settings, custom_image)
         self.reposition()
         self.update()
 

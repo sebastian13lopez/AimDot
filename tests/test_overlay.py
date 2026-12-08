@@ -26,7 +26,7 @@ def _alpha_bounds(image: QImage) -> tuple[int, int, int, int]:
 
 @pytest.mark.parametrize("thickness", [1, 2, 3, 6])
 def test_cruz_simetrica_y_nitida(thickness: int) -> None:
-    settings = replace(CrosshairSettings(), thickness=thickness, dot_enabled=False)
+    settings = replace(CrosshairSettings(), style="cross", thickness=thickness)
     image = render_crosshair(settings)
     left, top, right, bottom = _alpha_bounds(image)
 
@@ -63,7 +63,7 @@ def test_punto_pequeno_con_contorno_sin_bordes_difusos() -> None:
 
 
 def test_separacion_deja_hueco_central() -> None:
-    settings = CrosshairSettings(gap=6, dot_enabled=False)
+    settings = CrosshairSettings(style="cross", gap=6)
     image = render_crosshair(settings)
     center = image.width() // 2
 
