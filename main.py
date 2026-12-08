@@ -11,7 +11,9 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from core.config import ConfigStore
 from core.controller import AppController
+from core.hotkeys import ACTIONS
 from ui.main_window import MainWindow
+from ui.translation import install_spanish
 
 
 def _temporary_icon() -> QIcon:
@@ -30,6 +32,7 @@ def main() -> int:
     app = QApplication(sys.argv)  # Activa el modo DPI por monitor
     app.setApplicationName("AimDot")
     app.setQuitOnLastWindowClosed(False)
+    install_spanish(app)
     icon = _temporary_icon()
     app.setWindowIcon(icon)
 
@@ -55,11 +58,15 @@ def main() -> int:
 
     controller.warning.connect(warn)
     app.aboutToQuit.connect(controller.flush)
+    app.aboutToQuit.connect(controller.stop_hotkeys)
 
     controller.overlay.show()
     window.open()
     if loaded.warning:
         warn(loaded.warning)
+    failed = [ACTIONS[a] for a, s in controller.start_hotkeys().items() if not s.ok]
+    if failed:
+        warn("Atajos no disponibles: " + ", ".join(failed) + ". Revísalos en la configuración.")
 
     # Permite cerrar con Ctrl+C desde la consola sin usar temporizadores.
     signal.signal(signal.SIGINT, signal.SIG_DFL)

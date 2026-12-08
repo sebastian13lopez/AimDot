@@ -8,6 +8,7 @@ from dataclasses import replace
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from core.config import AppConfig, ConfigStore
+from core.hotkeys import HotkeyManager, HotkeySettings, HotkeyStatus
 from core.images import ImageStore
 from core.models import CrosshairSettings, Placement
 from core.profiles import MAX_PROFILES, Profile, clean_name, unique_name
@@ -29,6 +30,8 @@ class AppController(QObject):
     warning = Signal(str)  # Problemas que el usuario debe conocer
     profiles_changed = Signal()  # Cambió la lista, un nombre o el perfil activo
     profile_switched = Signal(object)  # Otra mirilla en pantalla: CrosshairSettings
+    hotkeys_status = Signal(object)  # dict[acción, HotkeyStatus]
+    overlay_visibility_changed = Signal(bool)
 
     def __init__(self, store: ConfigStore, config: AppConfig, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -43,6 +46,10 @@ class AppController(QObject):
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(_SAVE_DELAY_MS)
         self._save_timer.timeout.connect(self.save_now)
+
+        self.hotkeys = HotkeyManager(self)
+        self.hotkeys.triggered.connect(self._on_hotkey)
+        self._hotkeys_started = False
 
     # ----- Consultas -----
 
@@ -122,6 +129,54 @@ class AppController(QObject):
         if index < active or active >= len(profiles):
             active -= 1
         self._commit(profiles, active, switched=index == self.active_index)
+
+    # ----- Visibilidad y atajos -----
+
+    @property
+    def overlay_visible(self) -> bool:
+        return self.overlay.isVisible()
+
+    def set_overlay_visible(self, visible: bool) -> None:
+        if visible != self.overlay.isVisible():
+            self.overlay.setVisible(visible)
+            self.overlay_visibility_changed.emit(visible)
+
+    def toggle_overlay(self) -> None:
+        self.set_overlay_visible(not self.overlay.isVisible())
+
+    def start_hotkeys(self) -> dict[str, HotkeyStatus]:
+        """Registra los atajos guardados (se llama al arrancar la app)."""
+        self._hotkeys_started = True
+        return self._register_hotkeys()
+
+    def set_hotkeys(self, settings: HotkeySettings) -> None:
+        if settings == self.config.hotkeys:
+            return
+        self.config = replace(self.config, hotkeys=settings)
+        self._save_timer.start()
+        if self._hotkeys_started:
+            self._register_hotkeys()
+
+    def suspend_hotkeys(self, suspended: bool) -> None:
+        """Mientras se graba un atajo nuevo, los actuales no deben dispararse."""
+        if self._hotkeys_started:
+            self.hotkeys.set_suspended(suspended)
+
+    def stop_hotkeys(self) -> None:
+        self.hotkeys.unregister_all()
+
+    def _register_hotkeys(self) -> dict[str, HotkeyStatus]:
+        status = self.hotkeys.register(self.config.hotkeys.to_dict())
+        self.hotkeys_status.emit(status)
+        return status
+
+    def _on_hotkey(self, action: str) -> None:
+        if action == "toggle":
+            self.toggle_overlay()
+        elif action == "next_profile":
+            self.step_profile(+1)
+        elif action == "previous_profile":
+            self.step_profile(-1)
 
     # ----- Guardado -----
 

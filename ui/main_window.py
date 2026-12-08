@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from core.controller import AppController
 from core.models import CrosshairSettings
 from ui.controls_panel import ControlsPanel
+from ui.hotkeys_panel import HotkeysPanel
 from ui.profile_panel import ProfilePanel
 
 
@@ -36,9 +37,16 @@ class MainWindow(QWidget):
         self.panel.placement_changed.connect(controller.set_placement)
         controller.profile_switched.connect(self._show_crosshair)
 
+        self.hotkeys = HotkeysPanel(controller)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.addWidget(self.panel)
+        content_layout.addWidget(self.hotkeys)
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setWidget(self.panel)
+        scroll.setWidget(content)
 
         reset = QPushButton("Restaurar este perfil a los valores por defecto")
         reset.clicked.connect(self._reset)

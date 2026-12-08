@@ -8,6 +8,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.hotkeys import HotkeySettings
 from core.models import CrosshairSettings, Placement
 from core.presets import factory_profiles
 from core.profiles import Profile, parse_profiles, unique_name
@@ -29,6 +30,7 @@ class AppConfig:
     profiles: tuple[Profile, ...] = field(default_factory=factory_profiles)
     active: int = 0
     placement: Placement = field(default_factory=Placement)
+    hotkeys: HotkeySettings = field(default_factory=HotkeySettings)
 
     def __post_init__(self) -> None:
         if not self.profiles:
@@ -93,6 +95,7 @@ class ConfigStore:
             return LoadResult(AppConfig(), self._set_aside())
 
         placement = Placement.from_dict(data.get("placement"))
+        hotkeys = HotkeySettings.from_dict(data.get("hotkeys"))
         warning = None
         if "profiles" in data:
             profiles = parse_profiles(data["profiles"])
@@ -107,7 +110,7 @@ class ConfigStore:
         active = data.get("active", 0)
         if isinstance(active, bool) or not isinstance(active, int) or not 0 <= active < len(profiles):
             active = 0
-        return LoadResult(AppConfig(profiles, active, placement), warning)
+        return LoadResult(AppConfig(profiles, active, placement, hotkeys), warning)
 
     def save(self, config: AppConfig) -> None:
         """Escribe en un temporal y lo renombra (operación atómica). Lanza OSError."""
@@ -117,6 +120,7 @@ class ConfigStore:
             "active": config.active,
             "profiles": [p.to_dict() for p in config.profiles],
             "placement": config.placement.to_dict(),
+            "hotkeys": config.hotkeys.to_dict(),
         }
         temporary = self.path.with_suffix(".tmp")
         temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
