@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+
+# Compilación (el .exe se publica en GitHub Releases)
+build/
+dist/
+
+# Entornos virtuales y cachés
+.venv/
+venv/
+.pytest_cache/
+
+# Registros y archivos del sistema
+*.log
+Thumbs.db
+desktop.ini

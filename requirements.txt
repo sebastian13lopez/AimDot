@@ -1,0 +1,5 @@
+PySide6-Essentials==6.12.1
+
+# Desarrollo y empaquetado
+pytest==9.2.0
+pyinstaller>=6.14
