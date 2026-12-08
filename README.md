@@ -57,9 +57,25 @@ icono para volver a abrirla. Para salir: icono de la bandeja → *Salir de AimDo
   corrigen solos.
 - Las imágenes PNG propias no se comparten: quien importe el perfil elige la suya.
 
+## Atajos globales
+
+Funcionan aunque el juego tenga el foco:
+
+| Acción | Por defecto |
+|---|---|
+| Mostrar/ocultar mirilla | `Ctrl+Alt+H` |
+| Perfil siguiente | `Ctrl+Alt+→` |
+| Perfil anterior | `Ctrl+Alt+←` |
+
+Se cambian en la sección *Atajos globales*: clic en el campo y pulsa la
+combinación; la ✕ lo desactiva. Cada atajo muestra si está **activo** o si otra
+aplicación ya lo usa. Se exige Ctrl, Alt o Win (salvo F1–F24) para no robarle
+teclas al juego. AimDot usa `RegisterHotKey` de Windows: no instala hooks de
+teclado ni lee lo que escribes.
+
 ## Configuración
 
-Se guarda sola (perfiles, perfil activo y posición) en `%APPDATA%\AimDot\config.json` y las imágenes en
+Se guarda sola (perfiles, perfil activo, posición y atajos) en `%APPDATA%\AimDot\config.json` y las imágenes en
 `%APPDATA%\AimDot\images`. Si el archivo se daña, AimDot restaura los valores por
 defecto y conserva una copia en `config.corrupta.json`.
 
@@ -74,6 +90,6 @@ defecto y conserva una copia en `config.corrupta.json`.
 - [x] Etapa 1: overlay básico transparente y click-through
 - [x] Etapa 2: personalización
 - [x] Etapa 3: perfiles
-- [ ] Etapa 4: atajos globales (Ctrl+Alt+H, Ctrl+Alt+→, Ctrl+Alt+←)
+- [x] Etapa 4: atajos globales (Ctrl+Alt+H, Ctrl+Alt+→, Ctrl+Alt+←)
 - [ ] Etapa 5: interfaz final
 - [ ] Etapa 6: empaquetado (`AimDot.exe`)
