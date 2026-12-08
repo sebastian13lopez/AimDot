@@ -11,12 +11,17 @@ from PySide6.QtGui import QColor, QImage
 from core.config import AppConfig, ConfigStore
 from core.images import ImageError, ImageStore
 from core.models import CrosshairSettings, Placement
+from core.profiles import Profile
 
 
 def test_guardar_y_cargar(tmp_path: Path) -> None:
     store = ConfigStore(tmp_path / "AimDot")
     config = AppConfig(
-        CrosshairSettings(style="circle", color="#123ABC", opacity=0.5, rotation=45),
+        (
+            Profile("Uno"),
+            Profile("Dos", CrosshairSettings(style="circle", color="#123ABC", opacity=0.5, rotation=45)),
+        ),
+        1,
         Placement(1, -20, 15),
     )
     store.save(config)

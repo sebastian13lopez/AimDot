@@ -45,9 +45,21 @@ icono para volver a abrirla. Para salir: icono de la bandeja → *Salir de AimDo
   contorno, brazos por separado, monitor y desplazamiento X/Y.
 - Las medidas son píxeles físicos: no cambian con el escalado de Windows.
 
+## Perfiles
+
+- Panel izquierdo: crear, duplicar, renombrar (doble clic) y eliminar perfiles.
+  El perfil seleccionado es el que se ve en pantalla.
+- Incluye 5 presets de fábrica: *Clásica verde*, *Punto rojo*, *Cruz cian*,
+  *Escopeta* y *T magenta*.
+- **Compartir:** *Copiar código* genera un texto `AIMDOT-…` (unos 60–120
+  caracteres) que funciona sin servidor; *Exportar* crea un archivo `.json`.
+- **Importar:** pega un código o abre un `.json`. Los valores fuera de rango se
+  corrigen solos.
+- Las imágenes PNG propias no se comparten: quien importe el perfil elige la suya.
+
 ## Configuración
 
-Se guarda sola en `%APPDATA%\AimDot\config.json` y las imágenes en
+Se guarda sola (perfiles, perfil activo y posición) en `%APPDATA%\AimDot\config.json` y las imágenes en
 `%APPDATA%\AimDot\images`. Si el archivo se daña, AimDot restaura los valores por
 defecto y conserva una copia en `config.corrupta.json`.
 
@@ -61,7 +73,7 @@ defecto y conserva una copia en `config.corrupta.json`.
 
 - [x] Etapa 1: overlay básico transparente y click-through
 - [x] Etapa 2: personalización
-- [ ] Etapa 3: perfiles
+- [x] Etapa 3: perfiles
 - [ ] Etapa 4: atajos globales (Ctrl+Alt+H, Ctrl+Alt+→, Ctrl+Alt+←)
 - [ ] Etapa 5: interfaz final
 - [ ] Etapa 6: empaquetado (`AimDot.exe`)

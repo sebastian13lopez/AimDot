@@ -1,4 +1,4 @@
-"""Estado de la aplicación: aplica los cambios al overlay y los guarda."""
+"""Estado de la aplicación: perfiles, overlay y guardado."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from core.config import AppConfig, ConfigStore
 from core.images import ImageStore
 from core.models import CrosshairSettings, Placement
+from core.profiles import MAX_PROFILES, Profile, clean_name, unique_name
 from overlay.window import OverlayWindow
 
 # Espera antes de escribir, para no guardar en cada paso de un deslizador.
@@ -18,10 +19,16 @@ _SAVE_DELAY_MS = 500
 log = logging.getLogger(__name__)
 
 
+class ProfileError(Exception):
+    """Operación de perfil no permitida (el mensaje es para el usuario)."""
+
+
 class AppController(QObject):
     """Punto único por el que pasan los cambios de configuración."""
 
     warning = Signal(str)  # Problemas que el usuario debe conocer
+    profiles_changed = Signal()  # Cambió la lista, un nombre o el perfil activo
+    profile_switched = Signal(object)  # Otra mirilla en pantalla: CrosshairSettings
 
     def __init__(self, store: ConfigStore, config: AppConfig, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -37,12 +44,33 @@ class AppController(QObject):
         self._save_timer.setInterval(_SAVE_DELAY_MS)
         self._save_timer.timeout.connect(self.save_now)
 
+    # ----- Consultas -----
+
+    @property
+    def profiles(self) -> tuple[Profile, ...]:
+        return self.config.profiles
+
+    @property
+    def active_index(self) -> int:
+        return self.config.active
+
+    # ----- Mirilla y posición -----
+
     def set_crosshair(self, settings: CrosshairSettings) -> None:
+        """Cambio hecho desde los controles: actualiza el perfil activo."""
         if settings == self.config.crosshair:
             return
-        self.config = replace(self.config, crosshair=settings)
-        self.overlay.set_settings(settings, self.images.load(settings.image_name))
-        self._save_timer.start()
+        profiles = list(self.profiles)
+        profiles[self.active_index] = replace(profiles[self.active_index], crosshair=settings)
+        self._commit(profiles, self.active_index, notify_list=False, switched=False)
+
+    def reset_active(self) -> None:
+        """Devuelve el perfil activo a los valores por defecto."""
+        profiles = list(self.profiles)
+        profiles[self.active_index] = replace(
+            profiles[self.active_index], crosshair=CrosshairSettings()
+        )
+        self._commit(profiles, self.active_index, notify_list=False)
 
     def set_placement(self, placement: Placement) -> None:
         if placement == self.config.placement:
@@ -50,6 +78,52 @@ class AppController(QObject):
         self.config = replace(self.config, placement=placement)
         self.overlay.set_placement(placement)
         self._save_timer.start()
+
+    # ----- Perfiles -----
+
+    def select_profile(self, index: int) -> None:
+        if 0 <= index < len(self.profiles) and index != self.active_index:
+            self._commit(list(self.profiles), index)
+
+    def step_profile(self, delta: int) -> None:
+        """Perfil siguiente (+1) o anterior (-1), dando la vuelta al final."""
+        self.select_profile((self.active_index + delta) % len(self.profiles))
+
+    def create_profile(self, name: str) -> None:
+        self.add_profile(Profile(self._valid_name(name), CrosshairSettings()))
+
+    def duplicate_profile(self, index: int) -> None:
+        source = self.profiles[index]
+        self.add_profile(Profile(clean_name(f"{source.name} (copia)"), source.crosshair))
+
+    def add_profile(self, profile: Profile) -> None:
+        """Añade un perfil (nuevo, duplicado o importado) y lo activa."""
+        if len(self.profiles) >= MAX_PROFILES:
+            raise ProfileError(f"No se pueden tener más de {MAX_PROFILES} perfiles.")
+        name = unique_name(profile.name, (p.name for p in self.profiles))
+        profiles = [*self.profiles, Profile(name, profile.crosshair)]
+        self._commit(profiles, len(profiles) - 1)
+
+    def rename_profile(self, index: int, name: str) -> None:
+        name = self._valid_name(name)
+        others = (p.name for i, p in enumerate(self.profiles) if i != index)
+        if name.casefold() in {n.casefold() for n in others}:
+            raise ProfileError(f"Ya existe un perfil llamado «{name}».")
+        profiles = list(self.profiles)
+        profiles[index] = replace(profiles[index], name=name)
+        self._commit(profiles, self.active_index, switched=False)
+
+    def delete_profile(self, index: int) -> None:
+        if len(self.profiles) <= 1:
+            raise ProfileError("Debe quedar al menos un perfil.")
+        profiles = list(self.profiles)
+        del profiles[index]
+        active = self.active_index
+        if index < active or active >= len(profiles):
+            active -= 1
+        self._commit(profiles, active, switched=index == self.active_index)
+
+    # ----- Guardado -----
 
     def save_now(self) -> None:
         self._save_timer.stop()
@@ -63,3 +137,32 @@ class AppController(QObject):
         """Guarda lo pendiente antes de cerrar."""
         if self._save_timer.isActive():
             self.save_now()
+
+    # ----- Internos -----
+
+    @staticmethod
+    def _valid_name(name: str) -> str:
+        cleaned = clean_name(name)
+        if not cleaned:
+            raise ProfileError("El nombre no puede estar vacío.")
+        return cleaned
+
+    def _commit(
+        self,
+        profiles: list[Profile],
+        active: int,
+        *,
+        notify_list: bool = True,
+        switched: bool = True,
+    ) -> None:
+        """Aplica un nuevo estado, actualiza el overlay y programa el guardado."""
+        before = self.config.crosshair
+        self.config = replace(self.config, profiles=tuple(profiles), active=active)
+        after = self.config.crosshair
+        if after != before:
+            self.overlay.set_settings(after, self.images.load(after.image_name))
+        self._save_timer.start()
+        if notify_list:
+            self.profiles_changed.emit()
+        if switched:
+            self.profile_switched.emit(after)

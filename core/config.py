@@ -9,9 +9,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.models import CrosshairSettings, Placement
+from core.presets import factory_profiles
+from core.profiles import Profile, parse_profiles, unique_name
 
-CONFIG_VERSION = 1
-_MAX_BYTES = 1_000_000  # Un config.json legítimo ocupa muy pocos KB
+# Versión 1: una sola mirilla. Versión 2: lista de perfiles.
+CONFIG_VERSION = 2
+_MAX_BYTES = 1_000_000  # Un config.json legítimo ocupa pocos KB
 
 log = logging.getLogger(__name__)
 
@@ -23,14 +26,42 @@ def default_config_dir() -> Path:
 
 @dataclass(frozen=True)
 class AppConfig:
-    crosshair: CrosshairSettings = field(default_factory=CrosshairSettings)
+    profiles: tuple[Profile, ...] = field(default_factory=factory_profiles)
+    active: int = 0
     placement: Placement = field(default_factory=Placement)
+
+    def __post_init__(self) -> None:
+        if not self.profiles:
+            raise ValueError("Debe haber al menos un perfil")
+        if not 0 <= self.active < len(self.profiles):
+            raise ValueError("Perfil activo fuera de rango")
+
+    @property
+    def active_profile(self) -> Profile:
+        return self.profiles[self.active]
+
+    @property
+    def crosshair(self) -> CrosshairSettings:
+        return self.active_profile.crosshair
 
 
 @dataclass(frozen=True)
 class LoadResult:
     config: AppConfig
     warning: str | None = None  # Mensaje para el usuario si hubo un problema
+
+
+def _migrate_v1(data: dict) -> tuple[Profile, ...]:
+    """La mirilla de la versión 1 pasa a ser un perfil, seguido de los de fábrica."""
+    own = Profile("Mi mirilla", CrosshairSettings.from_dict(data.get("crosshair")))
+    presets = factory_profiles()
+    names = [own.name]
+    result = [own]
+    for preset in presets:
+        name = unique_name(preset.name, names)
+        names.append(name)
+        result.append(Profile(name, preset.crosshair))
+    return tuple(result)
 
 
 class ConfigStore:
@@ -61,19 +92,30 @@ class ConfigStore:
             log.warning("Configuración corrupta en %s: %s", self.path, error)
             return LoadResult(AppConfig(), self._set_aside())
 
-        return LoadResult(
-            AppConfig(
-                CrosshairSettings.from_dict(data.get("crosshair")),
-                Placement.from_dict(data.get("placement")),
-            )
-        )
+        placement = Placement.from_dict(data.get("placement"))
+        warning = None
+        if "profiles" in data:
+            profiles = parse_profiles(data["profiles"])
+            if not profiles:
+                profiles = factory_profiles()
+                warning = "No había perfiles válidos. Se restauraron los de fábrica."
+        elif "crosshair" in data:
+            profiles = _migrate_v1(data)
+        else:
+            profiles = factory_profiles()
+
+        active = data.get("active", 0)
+        if isinstance(active, bool) or not isinstance(active, int) or not 0 <= active < len(profiles):
+            active = 0
+        return LoadResult(AppConfig(profiles, active, placement), warning)
 
     def save(self, config: AppConfig) -> None:
         """Escribe en un temporal y lo renombra (operación atómica). Lanza OSError."""
         self.directory.mkdir(parents=True, exist_ok=True)
         data = {
             "version": CONFIG_VERSION,
-            "crosshair": config.crosshair.to_dict(),
+            "active": config.active,
+            "profiles": [p.to_dict() for p in config.profiles],
             "placement": config.placement.to_dict(),
         }
         temporary = self.path.with_suffix(".tmp")
